@@ -1,23 +1,21 @@
 # Roadmap and Phase 2 handoff
 
-Phase 1 (deterministic YAML validation, public ATS polling for Greenhouse, Lever, and Ashby, filtering/caching, cadence reporting, and `log` appends) is complete. Start Phase 2 on a new branch with its own execution plan.
+Phase 1 is complete (see [README.md](../README.md) for current commands and privacy defaults). Start Phase 2 on a new branch with its own execution plan.
 
 ## Phase 2: Optional LLM integration
 
-All Phase 1 commands remain deterministic and usable without an LLM. Phase 2 adds optional triage and note synthesis on top of `<data-dir>/cache/postings.json`, `<data-dir>/interactions.yaml`, and `<data-dir>/profile.md`.
+Phase 2 adds optional triage and note synthesis on top of `<data-dir>/cache/postings.json`, `<data-dir>/interactions.yaml`, and `<data-dir>/profile.md`, while keeping all Phase 1 commands usable without an LLM.
 
 ### Planned components
 
-- **LLM client (`llm.py`)**: Speaks OpenAI-compatible `POST {base_url}/chat/completions`. Enforces `validate_llm_host` (loopback or RFC 1918 / ULA private LAN only unless `allow_remote: true`) before issuing any request. Attaches `Authorization: Bearer <env>` only when `api_key_env` is configured (never reads keys from YAML). Accepts an injectable `httpx.Client` for offline `httpx.MockTransport` tests.
-- **Posting triage (`triage.py`)**: Reads `<data-dir>/cache/postings.json` and `<data-dir>/profile.md`. For each posting not yet cached under `<data-dir>/cache/triage/`, calls the configured LLM to produce a `TriageResult` (schema already defined in `models.py`) and writes a Markdown brief covering matched green/red flags, unknowns to probe, suggested interview questions, and a concise summary. Handles imperfect JSON from smaller local models with a clean raw-text fallback.
-- **Profile synthesis (`synthesize.py`)**: Reads recent `interactions.yaml` entries alongside `profile.md` and drafts candidate updates to `profile.md` without modifying `profile.md` automatically.
-- **CLI additions**:
-  - `jobhunt triage [--limit N] [--force]`
-  - `jobhunt synthesize [--weeks 4]`
+- **LLM client (`llm.py`)**: Speaks OpenAI-compatible `POST {base_url}/chat/completions`, calls `validate_llm_host` from [models.py](../src/jobhunt/models.py) before every request, reads credentials only from the env var named in `api_key_env`, and accepts an injectable `httpx.Client` for offline `httpx.MockTransport` tests.
+- **Posting triage (`triage.py`)**: Reads `<data-dir>/cache/postings.json` and `<data-dir>/profile.md`. For each posting not yet cached under `<data-dir>/cache/triage/`, calls the configured LLM to produce a `TriageResult` (defined in [models.py](../src/jobhunt/models.py)) and writes a Markdown brief with a clean raw-text fallback when smaller local models emit imperfect JSON.
+- **Profile synthesis (`synthesize.py`)**: Reads recent `interactions.yaml` entries alongside `profile.md` and drafts candidate updates to `profile.md` without editing it automatically.
+- **CLI additions**: `jobhunt triage` (with `--limit` and `--force`) and `jobhunt synthesize` (with `--weeks`).
 
 ### Deferred dependency decisions to revisit at Phase 2 start
 
-- **`openai` Python SDK vs. raw `httpx`**: Revisit whether to keep raw `httpx` (~60 lines) or adopt the official `openai` SDK (configured with a custom `httpx.Client` that still enforces `allow_remote: false`) for retries and backoff.
+- **`openai` Python SDK vs. raw `httpx`**: Revisit whether to keep raw `httpx` or adopt the official `openai` SDK (configured with a custom `httpx.Client` that still enforces `validate_llm_host`) for retries and backoff.
 - **`json-repair`**: Revisit adding `json-repair` to salvage slightly malformed JSON from smaller local models (code fences, trailing commas) before falling back to raw text in `triage.py`.
 
 ### Planned Phase 2 sequence

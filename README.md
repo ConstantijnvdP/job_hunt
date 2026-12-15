@@ -37,12 +37,12 @@ uv run jobhunt --data-dir examples validate
 uv run jobhunt --data-dir examples status
 ```
 
-Available commands:
+Available commands (run `uv run jobhunt --help` or `uv run jobhunt <command> --help` for full options):
 
 - `jobhunt validate`: Check YAML syntax, strict schemas (unknown keys fail fast), cross-file references, and optional LLM host policy.
-- `jobhunt fetch [--company ID] [--all-locations] [--no-cache] [--format table|json]`: Poll configured Greenhouse, Lever, and Ashby boards, filter by title keywords and location tiers, deduplicate against `leads.yaml`, cache matched postings to `cache/postings.json`, and print a summary without editing `leads.yaml`.
-- `jobhunt status [--weeks 4]`: Report ISO-week interaction cadence against `weekly_target`, active leads by stage, leads missing `next_action` or untouched past `stale_days`, and untouched high-priority companies.
-- `jobhunt log --kind KIND --summary TEXT [--company ID] [--lead ID] [--person NAME] [--date YYYY-MM-DD] [--signal TEXT]`: Append a validated interaction to `interactions.yaml` while preserving existing YAML comments and formatting.
+- `jobhunt fetch`: Poll configured Greenhouse, Lever, and Ashby boards, filter by title keywords and location tiers, deduplicate against `leads.yaml`, cache matched postings to `cache/postings.json`, and print a table or JSON summary without editing `leads.yaml`.
+- `jobhunt status`: Report ISO-week interaction cadence against `weekly_target`, active leads by stage, leads missing `next_action` or untouched past `stale_days`, and untouched high-priority companies.
+- `jobhunt log`: Append a validated interaction to `interactions.yaml` while preserving existing YAML comments and formatting.
 
 ## Optional LLM configuration
 
