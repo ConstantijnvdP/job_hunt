@@ -2,22 +2,26 @@
 
 **Prime objective**: Build a lightweight, plaintext-first Python CLI (`jobhunt`) for tracking a targeted job search: validating YAML trackers with Pydantic, polling public ATS job boards (Greenhouse, Lever, Ashby), filtering and caching structured postings, reporting weekly outreach/application cadence, and optionally running an OpenAI-compatible LLM (local/LAN by default, or opt-in hosted API) to triage cached postings and synthesize notes.
 
-**Current state**: Public repository initialized with planning docs (`PLAN.md`) and repo rules (`AGENTS.md`). No Python package, tests, or example datasets exist yet.
+**Current state**: Task 1 complete (`pyproject.toml`, `.gitignore`, and Star Wars themed `examples/` dataset created). No Python package or tests exist yet.
 
-**Next step**: Begin Task 1 in pair mode: create `pyproject.toml`, `.gitignore`, and the Star Wars themed `examples/` dataset.
+**Next step**: Begin Task 2 in pair mode: scaffold `src/jobhunt/` Phase 1 Pydantic models, validators, ATS fetchers, filters, reporting, and Typer CLI interface.
 
 ## Decisions
 
 ### Constantijn's calls
 - Keep this repository public and strictly free of personal data (no personal names, resumes, private IPs, contacts, or private rubrics). Personal files live in gitignored `user_data/` (never read or modified by coding agents) or an external directory passed via `--data-dir` or `JOBHUNT_DATA_DIR`.
 - Use Star Wars themed fictional data for all `examples/` files and sample fixtures so example data stays fun and completely uncorrelated to real users.
-- Use plaintext files (Markdown + YAML) rather than SQLite so data stays portable, human-editable, and cleanly git-diffable.
-- Use `pydantic` (v2) for data models and validation.
+- Use plaintext files (Markdown + YAML, via `ruamel.yaml` for comment-preserving writes) rather than SQLite so data stays portable, human-editable, and cleanly git-diffable.
+- Use `pydantic` (v2) for data models and validation, `typer` (with bundled `rich`) for the type-annotated CLI and terminal formatting, and `markdownify` on top of `beautifulsoup4` for HTML job descriptions.
+- Defer Phase 2 dependency decisions (`json-repair`, `openai` Python SDK) until Task 5.
+- Keep fixed location tier fields (`preferred`, `secondary`, `exceptional`, `exclude`) on `LocationRules` for now.
+- Default unset optional fields on `Interaction` (`company_id`, `lead_id`, `person`, `rubric_signal`) to `None` and omit `None` keys when writing YAML.
+- Measure lead staleness across active stages (`new`, `researching`, `applied`, `interviewing`, `offer`) from `max(lead.added, latest interaction date for that lead)`.
 - Make deterministic fetching, parsing, filtering, and cadence reporting the standalone core; keep LLM integration strictly optional so users can read structured outputs directly or attach either a local model (such as Ollama on localhost or a private LAN host) or an opt-in hosted/subscription OpenAI-compatible API.
 - Task collaboration modes: `pair` for schemas, contracts, prompts, and workflow docs; `delegate` for implementation and unit tests.
 
 ### Approved proposals
-- **Dependencies**: Use `uv` with Python >=3.12, `pyyaml`, `pydantic` (v2), `httpx`, and `beautifulsoup4` (pure-Python `html.parser` backend) at runtime, Python stdlib (`json`, `ipaddress`, `argparse`) for utilities/CLI, and `pytest`/`ruff` for development. Defer heavy scraping frameworks (`playwright`, `python-jobspy`, `scrapy`) unless watchlist portals outside Greenhouse/Lever/Ashby require them later.
+- **Dependencies**: Use `uv` with Python >=3.12, `ruamel.yaml`, `pydantic` (v2), `httpx`, `beautifulsoup4` (pure-Python `html.parser` backend), `markdownify`, and `typer` (which bundles `rich`) at runtime, Python stdlib (`json`, `ipaddress`, `socket`, `tempfile`) for utilities, and `pytest`/`ruff` for development. Defer Phase 2 options (`json-repair` for malformed local-LLM JSON; `openai` SDK with a custom `httpx.Client` preserving the `allow_remote: false` guardrail) until Task 5, and defer heavy scraping frameworks (`playwright`, `python-jobspy`, `scrapy`, `ats-scrapers`) unless watchlist portals outside Greenhouse/Lever/Ashby require them later.
 - **Strict schema validation**: Configure Pydantic models with `ConfigDict(extra="forbid")` so typos in hand-edited YAML keys fail fast with clear error messages.
 - **Zero personal defaults in code**: Targets (`weekly_target`, `stale_days`), location tiers, title keyword rules, and optional `llm:` settings live in `<data-dir>/config.yaml`.
 - **Read-only `fetch` on `leads.yaml`**: Polling ATS boards writes normalized postings (including plain-text descriptions) to `<data-dir>/cache/postings.json` and prints a filtered summary without mutating `leads.yaml`.
@@ -70,7 +74,7 @@ locations:
   exclude: ["tatooine", "mustafar"]
 
 title_keywords:
-  include: ["research", "scientist", "astrogation", "quantitative", "statistics", "modeling"]
+  include: ["engineer", "systems", "operations", "logistics", "navigation", "fleet"]
   exclude: ["padawan", "intern", "internship", "sales", "recruiter"]
 
 # Optional (Phase 2). Omit entirely to use deterministic CLI features only.
@@ -96,7 +100,7 @@ companies:
     ats:                     # Optional; only added for verified public boards
       provider: greenhouse   # greenhouse | lever | ashby
       board: incom-corp
-    why: Strong flight-systems rigor and collaborative engineering culture.
+    why: Well-maintained starfighter tooling and strong field-service documentation.
     flags: ""
     contacts: []
 ```
@@ -104,9 +108,9 @@ companies:
 ### `leads.yaml`
 ```yaml
 leads:
-  - id: incom-astrogation-2026
+  - id: incom-fleet-ops-2026
     company_id: incom-corp
-    title: Senior Astrogation Research Scientist
+    title: Senior Starship Operations Engineer
     url: https://incom.example/jobs/t65
     location: Coruscant
     work_mode: in-person
@@ -124,10 +128,10 @@ interactions:
   - date: "2026-12-13"
     kind: coffee-chat        # submission | call | coffee-chat | interview | outreach | follow-up
     company_id: incom-corp
-    lead_id: incom-astrogation-2026
+    lead_id: incom-fleet-ops-2026
     person: Wedge Antilles
-    summary: Discussed flight-simulation validation standards and team size.
-    rubric_signal: Strong green flag on technical rigor and candid design reviews.
+    summary: Discussed hangar testing workflows and team size.
+    rubric_signal: Strong green flag on practical testing loops and open postmortems.
 ```
 
 ### `profile.md`
@@ -136,23 +140,23 @@ Freeform Markdown holding the user's living criteria (priorities, green flags, r
 ## Package design (`src/jobhunt/`)
 
 ### Phase 1: Core deterministic CLI
-- `models.py`: Pydantic v2 models (`Config`, `LocationRules`, `KeywordRules`, `LlmConfig`, `AtsConfig`, `Company`, `Lead`, `Interaction`, `JobPosting`, `TriageResult`) with `ConfigDict(extra="forbid")`, `Literal` enums, `datetime.date` fields, `PositiveInt` targets, YAML safe load/dump helpers, and cross-file dataset validation (`DataStore` checking unique IDs, valid `company_id`/`lead_id` references, and `LlmConfig` host policy).
+- `models.py`: Pydantic v2 models (`Config`, `LocationRules`, `KeywordRules`, `LlmConfig`, `AtsConfig`, `Company`, `Lead`, `Interaction`, `JobPosting`, `TriageResult`) with `ConfigDict(extra="forbid")`, `Literal` enums, `datetime.date` fields, `PositiveInt` targets, `ruamel.yaml` round-trip YAML load/dump helpers (preserving comments and formatting on writes), and cross-file dataset validation (`DataStore` checking unique IDs, valid `company_id`/`lead_id` references, and `LlmConfig` host policy).
 - `ats.py`: Public JSON board fetchers using `httpx` with explicit timeouts and isolated per-company error handling:
-  - Greenhouse: `GET https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true` (convert HTML `content` to clean plain text via `beautifulsoup4`)
+  - Greenhouse: `GET https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true` (convert HTML `content` to clean Markdown via `beautifulsoup4` + `markdownify`)
   - Lever: `GET https://api.lever.co/v0/postings/{board}?mode=json` (`descriptionPlain` + `lists`)
-  - Ashby: `GET https://api.ashbyhq.com/posting-api/job-board/{board}` (`descriptionPlain` with `beautifulsoup4` HTML fallback)
+  - Ashby: `GET https://api.ashbyhq.com/posting-api/job-board/{board}` (`descriptionPlain` with `beautifulsoup4` + `markdownify` HTML fallback)
   - Normalizes into `JobPosting(company_id, posting_id, title, location, url, department, updated_at, fetched_at, description)`. Accepts an optional `httpx.Client` (tested offline with `httpx.MockTransport`).
 - `filters.py`: Classifies location tiers dynamically from `config.yaml` (preserving configured tier order while respecting `exclude`), applies title include/exclude keywords, deduplicates against URLs or `(company_id, title)` in `leads.yaml`, and writes matched postings to `<data-dir>/cache/postings.json` via Pydantic JSON serialization.
 - `reporting.py`: Groups `interactions.yaml` by ISO week (Monday to Sunday) against `config.weekly_target` with breakdown by `kind`; lists active leads by stage; flags leads missing `next_action` or untouched for >`config.stale_days`; lists `high`-priority companies with zero leads or interactions.
-- `cli.py`: Global `--data-dir PATH` (default `$JOBHUNT_DATA_DIR` or `user_data`), subcommands:
+- `cli.py`: `typer` CLI (with bundled `rich` tables/output) exposing global `--data-dir PATH` (default `$JOBHUNT_DATA_DIR` or `user_data`), subcommands:
   - `validate`: validate all YAML files and cross-references.
   - `fetch [--company ID] [--all-locations] [--no-cache] [--format table|json]`: poll ATS boards, filter, cache to `cache/postings.json`, and print matched unlogged postings.
   - `status [--weeks 4]`: print weekly cadence, active leads, stale-lead nudges, and untouched high-priority companies.
   - `log --kind KIND --summary TEXT [--company ID] [--lead ID] [--person NAME] [--date YYYY-MM-DD] [--signal TEXT]`: append a validated entry to `interactions.yaml`.
 
 ### Phase 2: Optional LLM integration
-- `llm.py`: `httpx` client calling `POST {base_url}/chat/completions`. Enforces loopback/private-LAN host check before issuing any request unless `allow_remote: true`. Optionally attaches `Authorization: Bearer <env>` when `api_key_env` is set. Accepts an optional `httpx.Client` for offline `httpx.MockTransport` tests.
-- `triage.py`: Reads `<data-dir>/cache/postings.json` and `<data-dir>/profile.md`. For each posting not yet cached in `<data-dir>/cache/triage/`, calls the configured LLM to produce a `TriageResult` and writes a structured Markdown brief (matched green/red flags, unknowns to probe + suggested interview questions, concise summary). Handles imperfect JSON from smaller local models with a clean raw-text fallback.
+- `llm.py`: `httpx` client calling `POST {base_url}/chat/completions` (or revisit using the `openai` Python SDK with a custom `httpx.Client` at Task 5). Enforces loopback/private-LAN host check via `socket.getaddrinfo` + `ipaddress` before issuing any request unless `allow_remote: true`. Optionally attaches `Authorization: Bearer <env>` when `api_key_env` is set. Accepts an optional `httpx.Client` for offline `httpx.MockTransport` tests.
+- `triage.py`: Reads `<data-dir>/cache/postings.json` and `<data-dir>/profile.md`. For each posting not yet cached in `<data-dir>/cache/triage/`, calls the configured LLM to produce a `TriageResult` and writes a structured Markdown brief (matched green/red flags, unknowns to probe + suggested interview questions, concise summary). Handles imperfect JSON from smaller local models with a clean raw-text fallback (revisit adding `json-repair` at Task 5).
 - `synthesize.py`: Reads recent `interactions.yaml` entries alongside `profile.md` and drafts candidate updates to `profile.md` without auto-editing it.
 - CLI additions:
   - `triage [--limit N] [--force]`
@@ -161,7 +165,7 @@ Freeform Markdown holding the user's living criteria (priorities, green flags, r
 ## Execution Tasks
 
 ### Phase 1: Core CLI
-- [ ] Task 1: Set up `pyproject.toml` (`pyyaml`, `pydantic`, `httpx`, `beautifulsoup4`), `.gitignore` (including `user_data/`), and Star Wars themed `examples/` dataset (pair)
+- [x] Task 1: Set up `pyproject.toml` (`ruamel.yaml`, `pydantic`, `httpx`, `beautifulsoup4`, `markdownify`, `typer`), `.gitignore` (including `user_data/` and `examples/cache/`), and Star Wars themed `examples/` dataset (pair)
 - [ ] Task 2: Scaffold `src/jobhunt/` Phase 1 Pydantic models (including `JobPosting.description` and optional `LlmConfig`), validators, ATS fetchers, filters, reporting, and CLI interface (pair)
 - [ ] Task 3: Implement and test Phase 1 (`models`, `ats`, `filters`, `reporting`, `cli`) with `httpx.MockTransport` offline unit tests and `examples/` checks (delegate)
 - [ ] Task 4: Write `README.md` (purpose, `uv` setup, `--data-dir` / `user_data/` usage, optional LLM setup) and run end-to-end Phase 1 verification (pair)

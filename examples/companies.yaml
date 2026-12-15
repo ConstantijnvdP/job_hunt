@@ -1,0 +1,58 @@
+# Fictional watchlist for local testing and demos
+companies:
+  - id: incom-corp
+    name: Incom Corporation
+    sector: defense
+    size: mid
+    locations: [Coruscant, Corellia]
+    work_mode: in-person
+    priority: high
+    careers_url: https://incom.example/careers
+    ats:
+      provider: greenhouse
+      board: incom-corp
+    why: Well-maintained starfighter tooling and strong field-service documentation.
+    flags: ""
+    contacts: [Wedge Antilles]
+
+  - id: mon-calamari-shipyards
+    name: Mon Calamari Shipyards
+    sector: tech
+    size: mid
+    locations: [Naboo, Coruscant]
+    work_mode: hybrid
+    priority: high
+    careers_url: https://moncal.example/careers
+    ats:
+      provider: lever
+      board: mon-calamari-shipyards
+    why: Custom cruiser integration teams with steady release cadence.
+    flags: Occasional travel to orbital drydocks for commissioning.
+    contacts: [Gial Ackbar]
+
+  - id: bespin-energy
+    name: Bespin Tibanna Gas Guild
+    sector: energy
+    size: small
+    locations: [Cloud City]
+    work_mode: hybrid
+    priority: high
+    careers_url: https://bespin-guild.example/careers
+    ats:
+      provider: ashby
+      board: bespin-energy
+    why: Small platform operations team running cloud-platform telemetry.
+    flags: Exceptional location tier only; confirm relocation package early.
+    contacts: []
+
+  - id: kuat-drive-yards
+    name: Kuat Drive Yards
+    sector: defense
+    size: large
+    locations: [Coruscant, Corellia]
+    work_mode: in-person
+    priority: medium
+    careers_url: https://kdy.example/careers
+    why: Broad shipyard infrastructure with large fleet-scale projects.
+    flags: Slow approval cycles across divisions.
+    contacts: []

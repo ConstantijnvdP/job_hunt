@@ -1,0 +1,21 @@
+# Sample jobhunt configuration (Star Wars themed)
+weekly_target: 3
+stale_days: 14
+
+locations:
+  preferred: ["coruscant", "galactic city"]
+  secondary: ["naboo", "theed", "corellia"]
+  exceptional: ["cloud city", "bespin"]
+  exclude: ["tatooine", "mustafar"]
+
+title_keywords:
+  include: ["engineer", "systems", "operations", "logistics", "navigation", "fleet"]
+  exclude: ["padawan", "intern", "internship", "sales", "recruiter"]
+
+# Optional (Phase 2). Omit entirely to use deterministic CLI features only.
+# llm:
+#   base_url: "http://127.0.0.1:11434/v1"
+#   model: "qwen2.5:14b"
+#   timeout_seconds: 180
+#   allow_remote: false
+#   api_key_env: ""   # Optional env var name for hosted/authenticated endpoints

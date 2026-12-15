@@ -1,0 +1,39 @@
+# Fictional weekly activity log (comments preserved by ruamel.yaml on log appends)
+interactions:
+  - date: "2026-11-18"
+    kind: submission
+    company_id: incom-corp
+    lead_id: incom-logistics-2026
+    summary: Submitted direct application for Fleet Logistics Engineer.
+    rubric_signal: Clear ownership of depot scheduling and tooling reliability.
+
+  - date: "2026-12-08"
+    kind: outreach
+    company_id: mon-calamari-shipyards
+    person: Gial Ackbar
+    summary: Reached out to learn how cruiser integration and maintenance teams collaborate.
+    rubric_signal: Well-defined handoffs between build and field-service groups.
+
+  - date: "2026-12-10"
+    kind: call
+    company_id: mon-calamari-shipyards
+    lead_id: moncal-droid-systems-2026
+    person: Gial Ackbar
+    summary: Hiring manager call covering orbital deployment cadence and hybrid schedule on Naboo.
+    rubric_signal: Green flag on realistic launch schedules and documented runbooks.
+
+  - date: "2026-12-13"
+    kind: coffee-chat
+    company_id: incom-corp
+    lead_id: incom-fleet-ops-2026
+    person: Wedge Antilles
+    summary: Discussed hangar testing workflows and team size.
+    rubric_signal: Strong green flag on practical testing loops and open postmortems.
+
+  - date: "2026-12-15"
+    kind: interview
+    company_id: mon-calamari-shipyards
+    lead_id: moncal-droid-systems-2026
+    person: Nien Nunb
+    summary: Technical screen on fault tolerance and fleet telemetry pipelines.
+    rubric_signal: Practical architecture questions focused on real operational incidents.
