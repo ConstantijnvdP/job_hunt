@@ -190,3 +190,17 @@ Unit tests cover:
 - `tests/test_reporting.py`: ISO week bucketing, configurable `weekly_target`, stale-lead detection, and untouched high-priority companies.
 - `tests/test_llm.py` (Phase 2): OpenAI-compatible request/response handling, `api_key_env` resolution, and rejection of public hosts when `allow_remote: false` (while permitting `localhost`, `127.0.0.1`, `::1`, and RFC 1918 private LAN IPs).
 - `tests/test_triage.py` (Phase 2): idempotent skipping of cached briefs, `TriageResult` JSON parsing, raw-text fallback, and synthesis prompt building using mocked responses.
+
+## Open-source alternatives
+
+Reference comparison for revisiting potential integrations as `job_hunt` evolves.
+
+| package | overlap | where job_hunt differs |
+| --- | --- | --- |
+| `kalil0321/ats-scrapers` (Stapply) | Detects and normalizes Greenhouse, Lever, Ashby, Workday, and SmartRecruiters boards in Python. Top candidate to revisit if the watchlist expands past Greenhouse, Lever, and Ashby. | Synchronous `httpx` core with minimal dependencies vs. an async third-party scraper stack; includes tracking, cadence reporting, and triage. |
+| `career-ops` (`career-ops-hq/career-ops`) | Local-first plaintext Markdown/YAML files, strict separation of engine and user data, and Greenhouse/Lever/Ashby scanning without auto-apply. | Standalone deterministic Python CLI with strict Pydantic YAML validation and weekly outreach cadence, vs. a Node.js + Playwright + AI coding-CLI harness focused on LLM scoring and tailored PDF resumes. |
+| `python-jobspy` (`speedyapply/JobSpy`) | Python job scraping with normalized structured output. | Targets direct company ATS JSON endpoints instead of job aggregators (LinkedIn, Indeed, Glassdoor), avoiding anti-bot friction and heavy `pandas` dependencies. |
+| `DaKheera47/job-ops`, `AienTech/dossier`, `uxdesignlab/job-search-terminal`, `shaileshpranav/Job-Tracker` | Local-first job tracking with optional local Ollama support (and Markdown mirroring in some). | Plaintext YAML/Markdown CLI with no database vs. Docker, web UI, and SQLite/Postgres apps focused on Kanban boards and CV generation. |
+| `srbhr/Resume-Matcher` | Local-first privacy with Ollama support and deterministic parsing. | Company watchlist polling, outreach cadence, and living `profile.md` synthesis vs. PDF resume parsing and ATS keyword tailoring. |
+| `manasmaheshwari/job-tracker`, `tfle/job-application-tracker` | Lightweight CLI or GitHub-based application stage tracking and funnel stats. | Adds ATS polling, strict YAML schemas, networking interaction logs, stale-lead nudges, and optional LLM triage. |
+| `First2Apply` | Scheduled polling of ATS boards and job sites. | Git-diffable CLI and YAML workflow vs. an Electron desktop app built for rapid-apply alerts. |
