@@ -2,9 +2,9 @@
 
 **Prime objective**: Build a lightweight, plaintext-first Python CLI (`jobhunt`) for tracking a targeted job search: validating YAML trackers with Pydantic, polling public ATS job boards (Greenhouse, Lever, Ashby), filtering and caching structured postings, reporting weekly outreach/application cadence, and optionally running an OpenAI-compatible LLM (local/LAN by default, or opt-in hosted API) to triage cached postings and synthesize notes.
 
-**Current state**: Tasks 1 through 3 complete (Phase 1 `models`, `ats`, `filters`, `reporting`, and `cli` implemented and verified with offline unit/integration tests and `examples/` checks).
+**Current state**: Phase 1 complete (Tasks 1 through 4: `pyproject.toml`, `examples/`, `src/jobhunt/` Phase 1 CLI, offline tests, and `README.md`). Ready to record the ledger row, handle durable notes / delete `PLAN.md`, and merge the Phase 1 PR.
 
-**Next step**: Begin Task 4 in pair mode: write `README.md` (purpose, `uv` setup, `--data-dir` / `user_data/` usage, optional LLM setup) and run end-to-end Phase 1 verification.
+**Next step**: Review and commit `README.md`, decide which durable notes (such as the OSS alternatives table or Phase 2 outline) to keep in `docs/` before deleting `PLAN.md`, record the ledger row, and merge Phase 1 to `main`.
 
 ## Decisions
 
@@ -169,7 +169,7 @@ Freeform Markdown holding the user's living criteria (priorities, green flags, r
 - [x] Task 1: Set up `pyproject.toml` (`ruamel.yaml`, `pydantic`, `httpx`, `beautifulsoup4`, `markdownify`, `typer`), `.gitignore` (including `user_data/` and `examples/cache/`), and Star Wars themed `examples/` dataset (pair)
 - [x] Task 2: Scaffold `src/jobhunt/` Phase 1 Pydantic models (including `JobPosting.description` and optional `LlmConfig`), validators, ATS fetchers, filters, reporting, and CLI interface (pair)
 - [x] Task 3: Implement and test Phase 1 (`models`, `ats`, `filters`, `reporting`, `cli`) with `httpx.MockTransport` offline unit tests and `examples/` checks (delegate)
-- [ ] Task 4: Write `README.md` (purpose, `uv` setup, `--data-dir` / `user_data/` usage, optional LLM setup) and run end-to-end Phase 1 verification (pair)
+- [x] Task 4: Write `README.md` (purpose, `uv` setup, `--data-dir` / `user_data/` usage, optional LLM setup) and run end-to-end Phase 1 verification (pair)
 
 ### Phase 2: Optional LLM integration
 - [ ] Task 5: Scaffold `src/jobhunt/llm.py` (`httpx` OpenAI-compatible client with private-network default guardrail), `triage.py`, and `synthesize.py` contracts and prompt templates (pair)
