@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+
+from pydantic import TypeAdapter
 
 from jobhunt.models import Config, JobPosting, KeywordRules, Lead, LocationRules
 
@@ -16,6 +20,8 @@ LOCATION_TIER_ORDER: tuple[LocationTier, ...] = (
     "other",
     "excluded",
 )
+_TIER_RANK: dict[LocationTier, int] = {tier: idx for idx, tier in enumerate(LOCATION_TIER_ORDER)}
+_POSTINGS_ADAPTER: TypeAdapter[list[JobPosting]] = TypeAdapter(list[JobPosting])
 
 
 @dataclass(frozen=True)
@@ -26,32 +32,58 @@ class FilteredPosting:
     location_tier: LocationTier
 
 
-def classify_location(location: str, rules: LocationRules) -> LocationTier:
-    """Classify a posting location string against configured tiers and exclusions.
+def _contains_any(text_lower: str, keywords: list[str]) -> bool:
+    """Return True if any non-empty keyword appears in `text_lower`."""
+    return any(kw.strip().lower() in text_lower for kw in keywords if kw.strip())
 
-    Matching is case-insensitive substring matching. Exclusions take precedence,
-    followed by `preferred`, `secondary`, and `exceptional`; unmatched strings
-    return `"other"`.
-    """
-    raise NotImplementedError
+
+def _normalize_url(url: str) -> str:
+    """Normalize a URL for deduplication comparisons."""
+    return url.strip().rstrip("/").lower()
+
+
+def _normalize_title(title: str) -> str:
+    """Normalize whitespace and casing for title deduplication."""
+    return " ".join(title.lower().split())
+
+
+def classify_location(location: str, rules: LocationRules) -> LocationTier:
+    """Classify a posting location string against configured tiers and exclusions."""
+    loc_lower = location.lower()
+    if _contains_any(loc_lower, rules.exclude):
+        return "excluded"
+    if _contains_any(loc_lower, rules.preferred):
+        return "preferred"
+    if _contains_any(loc_lower, rules.secondary):
+        return "secondary"
+    if _contains_any(loc_lower, rules.exceptional):
+        return "exceptional"
+    return "other"
 
 
 def matches_title(title: str, rules: KeywordRules) -> bool:
-    """Return True if `title` passes include and exclude keyword rules.
-
-    Matching is case-insensitive. Exclude keywords always reject the title.
-    If `rules.include` is non-empty, at least one include keyword must match.
-    """
-    raise NotImplementedError
+    """Return True if `title` passes include and exclude keyword rules."""
+    title_lower = title.lower()
+    if _contains_any(title_lower, rules.exclude):
+        return False
+    active_includes = [kw for kw in rules.include if kw.strip()]
+    if not active_includes:
+        return True
+    return _contains_any(title_lower, active_includes)
 
 
 def is_known_lead(posting: JobPosting, leads: list[Lead]) -> bool:
-    """Return True if `posting` duplicates an existing lead by URL or `(company_id, title)`.
+    """Return True if `posting` duplicates an existing lead by URL or `(company_id, title)`."""
+    posting_url = _normalize_url(posting.url)
+    posting_title = _normalize_title(posting.title)
 
-    URL comparison normalizes surrounding whitespace and trailing slashes; title
-    comparison is case-insensitive and whitespace-normalized.
-    """
-    raise NotImplementedError
+    for lead in leads:
+        lead_url = _normalize_url(lead.url)
+        if posting_url and lead_url and posting_url == lead_url:
+            return True
+        if posting.company_id == lead.company_id and posting_title == _normalize_title(lead.title):
+            return True
+    return False
 
 
 def filter_postings(
@@ -61,20 +93,56 @@ def filter_postings(
     *,
     include_all_locations: bool = False,
 ) -> list[FilteredPosting]:
-    """Filter, deduplicate, and rank postings by configured location tier.
+    """Filter, deduplicate, and rank postings by configured location tier."""
+    matched: list[FilteredPosting] = []
+    for posting in postings:
+        if is_known_lead(posting, leads):
+            continue
+        if not matches_title(posting.title, config.title_keywords):
+            continue
+        tier = classify_location(posting.location, config.locations)
+        if tier == "excluded":
+            continue
+        if tier == "other" and not include_all_locations:
+            continue
+        matched.append(FilteredPosting(posting=posting, location_tier=tier))
 
-    Drops postings matching `leads` or failing `matches_title`. Drops `"excluded"`
-    locations always, and drops `"other"` locations unless `include_all_locations`
-    is True. Results are sorted by tier priority, then company ID and title.
-    """
-    raise NotImplementedError
+    matched.sort(
+        key=lambda fp: (
+            _TIER_RANK[fp.location_tier],
+            fp.posting.company_id,
+            fp.posting.title.lower(),
+        )
+    )
+    return matched
 
 
 def save_postings_cache(cache_path: Path, postings: list[JobPosting]) -> None:
     """Serialize normalized postings to `cache_path` (JSON) atomically."""
-    raise NotImplementedError
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = _POSTINGS_ADAPTER.dump_json(postings, indent=2).decode("utf-8") + "\n"
+
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=cache_path.parent,
+            prefix=".postings-",
+            suffix=".json.tmp",
+            delete=False,
+        ) as tmp_file:
+            tmp_path = Path(tmp_file.name)
+            tmp_file.write(payload)
+        os.replace(tmp_path, cache_path)
+    except Exception:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink()
+        raise
 
 
 def load_postings_cache(cache_path: Path) -> list[JobPosting]:
     """Load cached `JobPosting` entries from `cache_path`."""
-    raise NotImplementedError
+    if not cache_path.is_file():
+        return []
+    return _POSTINGS_ADAPTER.validate_json(cache_path.read_bytes())
