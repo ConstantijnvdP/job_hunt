@@ -2,8 +2,8 @@
 companies:
   - id: incom-corp
     name: Incom Corporation
-    sector: defense
-    size: mid
+    sector: aerospace
+    size: "50-200"
     locations: [Coruscant, Corellia]
     work_mode: in-person
     priority: high
@@ -17,8 +17,8 @@ companies:
 
   - id: mon-calamari-shipyards
     name: Mon Calamari Shipyards
-    sector: tech
-    size: mid
+    sector: shipbuilding
+    size: "50-200"
     locations: [Naboo, Coruscant]
     work_mode: hybrid
     priority: high
@@ -32,8 +32,8 @@ companies:
 
   - id: bespin-energy
     name: Bespin Tibanna Gas Guild
-    sector: energy
-    size: small
+    sector: utilities
+    size: "<50"
     locations: [Cloud City]
     work_mode: hybrid
     priority: high
@@ -47,8 +47,8 @@ companies:
 
   - id: kuat-drive-yards
     name: Kuat Drive Yards
-    sector: defense
-    size: large
+    sector: manufacturing
+    size: "1000+"
     locations: [Coruscant, Corellia]
     work_mode: in-person
     priority: medium

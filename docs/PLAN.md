@@ -2,9 +2,9 @@
 
 **Prime objective**: Build a lightweight, plaintext-first Python CLI (`jobhunt`) for tracking a targeted job search: validating YAML trackers with Pydantic, polling public ATS job boards (Greenhouse, Lever, Ashby), filtering and caching structured postings, reporting weekly outreach/application cadence, and optionally running an OpenAI-compatible LLM (local/LAN by default, or opt-in hosted API) to triage cached postings and synthesize notes.
 
-**Current state**: Task 1 complete (`pyproject.toml`, `.gitignore`, and Star Wars themed `examples/` dataset created). No Python package or tests exist yet.
+**Current state**: Tasks 1 and 2 complete (`pyproject.toml`, `.gitignore`, Star Wars `examples/` dataset, and `src/jobhunt/` Phase 1 scaffolds). Implementation and tests are next.
 
-**Next step**: Begin Task 2 in pair mode: scaffold `src/jobhunt/` Phase 1 Pydantic models, validators, ATS fetchers, filters, reporting, and Typer CLI interface.
+**Next step**: Begin Task 3 in delegate mode: implement and test Phase 1 (`models`, `ats`, `filters`, `reporting`, `cli`) with `httpx.MockTransport` offline unit tests and `examples/` verification.
 
 ## Decisions
 
@@ -17,6 +17,7 @@
 - Keep fixed location tier fields (`preferred`, `secondary`, `exceptional`, `exclude`) on `LocationRules` for now.
 - Default unset optional fields on `Interaction` (`company_id`, `lead_id`, `person`, `rubric_signal`) to `None` and omit `None` keys when writing YAML.
 - Measure lead staleness across active stages (`new`, `researching`, `applied`, `interviewing`, `offer`) from `max(lead.added, latest interaction date for that lead)`.
+- Keep `Company.sector` as free text for now (not a `Literal` enum), and use explicit headcount bands (`"<50"`, `"50-200"`, `"200-1000"`, `"1000+"`) for `CompanySize`.
 - Make deterministic fetching, parsing, filtering, and cadence reporting the standalone core; keep LLM integration strictly optional so users can read structured outputs directly or attach either a local model (such as Ollama on localhost or a private LAN host) or an opt-in hosted/subscription OpenAI-compatible API.
 - Task collaboration modes: `pair` for schemas, contracts, prompts, and workflow docs; `delegate` for implementation and unit tests.
 
@@ -91,8 +92,8 @@ title_keywords:
 companies:
   - id: incom-corp
     name: Incom Corporation
-    sector: defense          # finance | defense | research-lab | insurance | energy | tech | other
-    size: mid                # small | mid | large
+    sector: aerospace        # Freeform text
+    size: "50-200"           # "<50" | "50-200" | "200-1000" | "1000+"
     locations: [Coruscant, Corellia]
     work_mode: in-person     # in-person | hybrid | remote | unknown
     priority: high           # high | medium | watch
@@ -166,7 +167,7 @@ Freeform Markdown holding the user's living criteria (priorities, green flags, r
 
 ### Phase 1: Core CLI
 - [x] Task 1: Set up `pyproject.toml` (`ruamel.yaml`, `pydantic`, `httpx`, `beautifulsoup4`, `markdownify`, `typer`), `.gitignore` (including `user_data/` and `examples/cache/`), and Star Wars themed `examples/` dataset (pair)
-- [ ] Task 2: Scaffold `src/jobhunt/` Phase 1 Pydantic models (including `JobPosting.description` and optional `LlmConfig`), validators, ATS fetchers, filters, reporting, and CLI interface (pair)
+- [x] Task 2: Scaffold `src/jobhunt/` Phase 1 Pydantic models (including `JobPosting.description` and optional `LlmConfig`), validators, ATS fetchers, filters, reporting, and CLI interface (pair)
 - [ ] Task 3: Implement and test Phase 1 (`models`, `ats`, `filters`, `reporting`, `cli`) with `httpx.MockTransport` offline unit tests and `examples/` checks (delegate)
 - [ ] Task 4: Write `README.md` (purpose, `uv` setup, `--data-dir` / `user_data/` usage, optional LLM setup) and run end-to-end Phase 1 verification (pair)
 
