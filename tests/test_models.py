@@ -248,3 +248,21 @@ def test_top_level_typo_in_list_yaml_rejected(tmp_path: Path) -> None:
     (data_dir / "leads.yaml").write_text("leeds: []\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Unexpected top-level keys"):
         load_datastore(data_dir)
+
+
+def test_load_datastore_enforces_llm_host_policy(tmp_path: Path) -> None:
+    data_dir = _copy_examples(tmp_path)
+    cfg_path = data_dir / "config.yaml"
+    base_cfg = cfg_path.read_text(encoding="utf-8")
+
+    cfg_path.write_text(
+        base_cfg
+        + "\nllm:\n  base_url: http://ollama.lan:11434/v1\n  model: qwen2.5:14b\n",
+        encoding="utf-8",
+    )
+    loaded = load_datastore(data_dir, resolver=lambda _host: ["192.168.1.50"])
+    assert loaded.config.llm is not None
+    assert loaded.config.llm.allow_remote is False
+
+    with pytest.raises(ValidationError, match="non-private IP"):
+        load_datastore(data_dir, resolver=lambda _host: ["93.184.216.34"])
