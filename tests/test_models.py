@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 from datetime import date
 from pathlib import Path
 
@@ -24,17 +23,9 @@ from jobhunt.models import (
     validate_llm_host,
 )
 
-EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
 
-
-def _copy_examples(tmp_path: Path) -> Path:
-    dest = tmp_path / "data"
-    shutil.copytree(EXAMPLES_DIR, dest)
-    return dest
-
-
-def test_load_examples_datastore() -> None:
-    store = load_datastore(EXAMPLES_DIR)
+def test_load_examples_datastore(examples_dir: Path) -> None:
+    store = load_datastore(examples_dir)
     assert store.config.weekly_target == 3
     assert len(store.companies) == 4
     assert len(store.leads) == 4
@@ -47,7 +38,7 @@ def test_unknown_yaml_key_rejected() -> None:
 
 
 def test_invalid_enum_and_date_rejected() -> None:
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="size"):
         Company.model_validate(
             {
                 "id": "sienar",
@@ -59,7 +50,7 @@ def test_invalid_enum_and_date_rejected() -> None:
             }
         )
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="added"):
         Lead.model_validate(
             {
                 "id": "sienar-1",
@@ -74,8 +65,8 @@ def test_invalid_enum_and_date_rejected() -> None:
         )
 
 
-def test_cross_file_validation_errors() -> None:
-    base = load_datastore(EXAMPLES_DIR)
+def test_cross_file_validation_errors(examples_dir: Path) -> None:
+    base = load_datastore(examples_dir)
 
     # Duplicate company ID
     with pytest.raises(ValidationError, match="Duplicate company IDs"):
@@ -84,6 +75,17 @@ def test_cross_file_validation_errors() -> None:
                 "config": base.config,
                 "companies": [*base.companies, base.companies[0]],
                 "leads": base.leads,
+                "interactions": base.interactions,
+            }
+        )
+
+    # Duplicate lead ID
+    with pytest.raises(ValidationError, match="Duplicate lead IDs"):
+        DataStore.model_validate(
+            {
+                "config": base.config,
+                "companies": base.companies,
+                "leads": [*base.leads, base.leads[0]],
                 "interactions": base.interactions,
             }
         )
@@ -97,6 +99,23 @@ def test_cross_file_validation_errors() -> None:
                 "companies": base.companies,
                 "leads": [*base.leads, bad_lead],
                 "interactions": base.interactions,
+            }
+        )
+
+    # Interaction referencing missing company
+    bad_company_interaction = Interaction(
+        date=date(2026, 12, 15),
+        kind="outreach",
+        company_id="unknown-corp",
+        summary="Intro note.",
+    )
+    with pytest.raises(ValidationError, match="unknown company_id"):
+        DataStore.model_validate(
+            {
+                "config": base.config,
+                "companies": base.companies,
+                "leads": base.leads,
+                "interactions": [*base.interactions, bad_company_interaction],
             }
         )
 
@@ -155,19 +174,19 @@ def test_validate_llm_host_allows_private_and_loopback(base_url: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "base_url",
+    ("base_url", "expected_error"),
     [
-        "https://8.8.8.8/v1",
-        "http://169.254.169.254/latest",
-        "http://0.0.0.0:11434/v1",
-        "http://[::ffff:8.8.8.8]:11434/v1",
-        "ftp://127.0.0.1/v1",
-        "not-a-url",
+        ("https://8.8.8.8/v1", "not loopback or a private LAN IP"),
+        ("http://169.254.169.254/latest", "not loopback or a private LAN IP"),
+        ("http://0.0.0.0:11434/v1", "not loopback or a private LAN IP"),
+        ("http://[::ffff:8.8.8.8]:11434/v1", "not loopback or a private LAN IP"),
+        ("ftp://127.0.0.1/v1", "Invalid LLM base_url"),
+        ("not-a-url", "Invalid LLM base_url"),
     ],
 )
-def test_validate_llm_host_rejects_public_or_unsafe(base_url: str) -> None:
+def test_validate_llm_host_rejects_public_or_unsafe(base_url: str, expected_error: str) -> None:
     cfg = LlmConfig(base_url=base_url, model="qwen2.5:14b", allow_remote=False)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=expected_error):
         validate_llm_host(cfg)
 
 
@@ -203,22 +222,21 @@ def test_resolve_data_dir_precedence(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert resolve_data_dir(cli_path) == cli_path
 
 
-def test_append_interaction_preserves_comments_and_omits_none(tmp_path: Path) -> None:
-    data_dir = _copy_examples(tmp_path)
+def test_append_interaction_preserves_comments_and_omits_none(examples_copy: Path) -> None:
     entry = Interaction(
         date=date(2026, 12, 16),
         kind="follow-up",
         company_id="incom-corp",
         summary="Sent thank-you note after hangar review.",
     )
-    append_interaction(data_dir, entry)
+    append_interaction(examples_copy, entry)
 
-    raw_text = (data_dir / "interactions.yaml").read_text(encoding="utf-8")
+    raw_text = (examples_copy / "interactions.yaml").read_text(encoding="utf-8")
     assert "# Fictional weekly activity log" in raw_text
     assert "lead_id: null" not in raw_text
     assert "person: null" not in raw_text
 
-    reloaded = load_datastore(data_dir)
+    reloaded = load_datastore(examples_copy)
     assert len(reloaded.interactions) == 6
     last = reloaded.interactions[-1]
     assert last.date == date(2026, 12, 16)
@@ -227,9 +245,10 @@ def test_append_interaction_preserves_comments_and_omits_none(tmp_path: Path) ->
     assert last.person is None
 
 
-def test_append_interaction_rejects_invalid_company_without_modifying_file(tmp_path: Path) -> None:
-    data_dir = _copy_examples(tmp_path)
-    before = (data_dir / "interactions.yaml").read_text(encoding="utf-8")
+def test_append_interaction_rejects_invalid_company_without_modifying_file(
+    examples_copy: Path,
+) -> None:
+    before = (examples_copy / "interactions.yaml").read_text(encoding="utf-8")
 
     bad_entry = Interaction(
         date=date(2026, 12, 16),
@@ -238,21 +257,19 @@ def test_append_interaction_rejects_invalid_company_without_modifying_file(tmp_p
         summary="Should not be written.",
     )
     with pytest.raises(ValidationError, match="unknown company_id"):
-        append_interaction(data_dir, bad_entry)
+        append_interaction(examples_copy, bad_entry)
 
-    assert (data_dir / "interactions.yaml").read_text(encoding="utf-8") == before
+    assert (examples_copy / "interactions.yaml").read_text(encoding="utf-8") == before
 
 
-def test_top_level_typo_in_list_yaml_rejected(tmp_path: Path) -> None:
-    data_dir = _copy_examples(tmp_path)
-    (data_dir / "leads.yaml").write_text("leeds: []\n", encoding="utf-8")
+def test_top_level_typo_in_list_yaml_rejected(examples_copy: Path) -> None:
+    (examples_copy / "leads.yaml").write_text("leeds: []\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Unexpected top-level keys"):
-        load_datastore(data_dir)
+        load_datastore(examples_copy)
 
 
-def test_load_datastore_enforces_llm_host_policy(tmp_path: Path) -> None:
-    data_dir = _copy_examples(tmp_path)
-    cfg_path = data_dir / "config.yaml"
+def test_load_datastore_enforces_llm_host_policy(examples_copy: Path) -> None:
+    cfg_path = examples_copy / "config.yaml"
     base_cfg = cfg_path.read_text(encoding="utf-8")
 
     cfg_path.write_text(
@@ -260,9 +277,9 @@ def test_load_datastore_enforces_llm_host_policy(tmp_path: Path) -> None:
         + "\nllm:\n  base_url: http://ollama.lan:11434/v1\n  model: qwen2.5:14b\n",
         encoding="utf-8",
     )
-    loaded = load_datastore(data_dir, resolver=lambda _host: ["192.168.1.50"])
+    loaded = load_datastore(examples_copy, resolver=lambda _host: ["192.168.1.50"])
     assert loaded.config.llm is not None
     assert loaded.config.llm.allow_remote is False
 
     with pytest.raises(ValidationError, match="non-private IP"):
-        load_datastore(data_dir, resolver=lambda _host: ["93.184.216.34"])
+        load_datastore(examples_copy, resolver=lambda _host: ["93.184.216.34"])

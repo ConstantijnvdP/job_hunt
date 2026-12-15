@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import httpx
+import pytest
 
 from jobhunt.ats import (
     fetch_all_boards,
@@ -69,8 +70,8 @@ def test_fetch_greenhouse_normalizes_payload() -> None:
             },
         )
 
-    client = httpx.Client(transport=httpx.MockTransport(handler))
-    postings = fetch_greenhouse("incom-corp", "incom-corp", client=client)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        postings = fetch_greenhouse("incom-corp", "incom-corp", client=client)
 
     assert len(postings) == 1
     job = postings[0]
@@ -108,8 +109,8 @@ def test_fetch_lever_combines_plain_and_list_sections() -> None:
             ],
         )
 
-    client = httpx.Client(transport=httpx.MockTransport(handler))
-    postings = fetch_lever("mon-calamari-shipyards", "mon-calamari-shipyards", client=client)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        postings = fetch_lever("mon-calamari-shipyards", "mon-calamari-shipyards", client=client)
 
     assert len(postings) == 1
     job = postings[0]
@@ -151,8 +152,8 @@ def test_fetch_ashby_uses_plain_or_html_fallback() -> None:
             },
         )
 
-    client = httpx.Client(transport=httpx.MockTransport(handler))
-    postings = fetch_ashby("bespin-energy", "bespin-energy", client=client)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        postings = fetch_ashby("bespin-energy", "bespin-energy", client=client)
 
     assert len(postings) == 2
     assert postings[0].description == "Operate extraction telemetry."
@@ -185,11 +186,23 @@ def test_fetch_all_boards_isolates_per_company_failures() -> None:
         _make_company("broken-corp", "lever", "broken-board"),
         _make_company("kuat-drive-yards"),  # no ATS configured
     ]
-    client = httpx.Client(transport=httpx.MockTransport(handler))
-    postings, errors = fetch_all_boards(companies, client=client)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        postings, errors = fetch_all_boards(companies, client=client)
 
     assert [p.posting_id for p in postings] == ["ok-1"]
     assert len(errors) == 1
     assert errors[0].company_id == "broken-corp"
     assert errors[0].provider == "lever"
     assert "503" in errors[0].message
+
+
+def test_fetchers_reject_malformed_payloads() -> None:
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda _req: httpx.Response(200, json={"unexpected": []}))
+    ) as client:
+        with pytest.raises(ValueError, match="Unexpected Greenhouse payload"):
+            fetch_greenhouse("incom-corp", "incom-corp", client=client)
+        with pytest.raises(ValueError, match="Unexpected Lever payload"):
+            fetch_lever("mon-calamari-shipyards", "mon-calamari-shipyards", client=client)
+        with pytest.raises(ValueError, match="Unexpected Ashby payload"):
+            fetch_ashby("bespin-energy", "bespin-energy", client=client)

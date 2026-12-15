@@ -58,6 +58,7 @@ def _posting(
     ("location", "expected"),
     [
         ("Coruscant, Core Worlds", "preferred"),
+        ("Coruscant / Naboo", "preferred"),  # preferred beats secondary
         ("Theed, Naboo", "secondary"),
         ("Cloud City (Hybrid)", "exceptional"),
         ("Alderaan", "other"),
@@ -107,6 +108,11 @@ def test_is_known_lead_matches_url_or_company_title() -> None:
     assert is_known_lead(by_url, [lead]) is True
     assert is_known_lead(by_title, [lead]) is True
     assert is_known_lead(different_company, [lead]) is False
+
+    # Empty URLs must not collide on unrelated titles
+    empty_url_lead = lead.model_copy(update={"url": "", "title": "Other Role"})
+    empty_url_posting = _posting("p4", title="Distinct Role", url="")
+    assert is_known_lead(empty_url_posting, [empty_url_lead]) is False
 
 
 def test_filter_postings_ranks_by_tier_and_respects_all_locations() -> None:

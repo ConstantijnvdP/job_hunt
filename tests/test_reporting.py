@@ -15,8 +15,6 @@ from jobhunt.reporting import (
     find_untouched_high_priority,
 )
 
-EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
-
 
 def test_compute_weekly_cadence_buckets_iso_weeks_across_year_boundary() -> None:
     interactions = [
@@ -107,8 +105,8 @@ def test_find_stale_leads_uses_latest_interaction_and_skips_closed_stages() -> N
     ]
 
 
-def test_build_status_report_on_examples_dataset() -> None:
-    store = load_datastore(EXAMPLES_DIR)
+def test_build_status_report_on_examples_dataset(examples_dir: Path) -> None:
+    store = load_datastore(examples_dir)
     report = build_status_report(store, weeks=4, as_of=date(2026, 12, 15))
 
     assert len(report.weeks) == 4
@@ -122,6 +120,20 @@ def test_build_status_report_on_examples_dataset() -> None:
     assert report.stale_leads[0].missing_next_action is True
     assert report.stale_leads[0].days_stale == 27
 
-    untouched = find_untouched_high_priority(store.companies, store.leads, store.interactions)
-    assert [company.id for company in untouched] == ["bespin-energy"]
     assert [company.id for company in report.untouched_high_priority] == ["bespin-energy"]
+
+
+def test_find_untouched_high_priority_counts_interactions_without_leads(examples_dir: Path) -> None:
+    store = load_datastore(examples_dir)
+    outreach_only = Interaction(
+        date=date(2026, 12, 15),
+        kind="outreach",
+        company_id="bespin-energy",
+        summary="Intro outreach before any role opened.",
+    )
+    untouched = find_untouched_high_priority(
+        store.companies,
+        store.leads,
+        [*store.interactions, outreach_only],
+    )
+    assert untouched == []
