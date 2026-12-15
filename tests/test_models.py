@@ -1,0 +1,250 @@
+"""Tests for Pydantic models, cross-file validation, LLM host policy, and YAML I/O."""
+
+from __future__ import annotations
+
+import shutil
+from datetime import date
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from jobhunt.models import (
+    DATA_DIR_ENV_VAR,
+    DEFAULT_DATA_DIR,
+    Company,
+    Config,
+    DataStore,
+    Interaction,
+    Lead,
+    LlmConfig,
+    append_interaction,
+    load_datastore,
+    resolve_data_dir,
+    validate_llm_host,
+)
+
+EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
+
+
+def _copy_examples(tmp_path: Path) -> Path:
+    dest = tmp_path / "data"
+    shutil.copytree(EXAMPLES_DIR, dest)
+    return dest
+
+
+def test_load_examples_datastore() -> None:
+    store = load_datastore(EXAMPLES_DIR)
+    assert store.config.weekly_target == 3
+    assert len(store.companies) == 4
+    assert len(store.leads) == 4
+    assert len(store.interactions) == 5
+
+
+def test_unknown_yaml_key_rejected() -> None:
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        Config.model_validate({"weekly_target": 3, "stale_days": 14, "typo_key": True})
+
+
+def test_invalid_enum_and_date_rejected() -> None:
+    with pytest.raises(ValidationError):
+        Company.model_validate(
+            {
+                "id": "sienar",
+                "name": "Sienar Fleet Systems",
+                "sector": "aerospace",
+                "size": "huge",
+                "priority": "high",
+                "careers_url": "https://sienar.example/careers",
+            }
+        )
+
+    with pytest.raises(ValidationError):
+        Lead.model_validate(
+            {
+                "id": "sienar-1",
+                "company_id": "sienar",
+                "title": "Systems Engineer",
+                "url": "https://sienar.example/jobs/1",
+                "location": "Coruscant",
+                "stage": "applied",
+                "source": "ats",
+                "added": "not-a-date",
+            }
+        )
+
+
+def test_cross_file_validation_errors() -> None:
+    base = load_datastore(EXAMPLES_DIR)
+
+    # Duplicate company ID
+    with pytest.raises(ValidationError, match="Duplicate company IDs"):
+        DataStore.model_validate(
+            {
+                "config": base.config,
+                "companies": [*base.companies, base.companies[0]],
+                "leads": base.leads,
+                "interactions": base.interactions,
+            }
+        )
+
+    # Lead referencing missing company
+    bad_lead = base.leads[0].model_copy(update={"id": "bad-lead", "company_id": "unknown-corp"})
+    with pytest.raises(ValidationError, match="unknown company_id"):
+        DataStore.model_validate(
+            {
+                "config": base.config,
+                "companies": base.companies,
+                "leads": [*base.leads, bad_lead],
+                "interactions": base.interactions,
+            }
+        )
+
+    # Interaction referencing missing lead
+    bad_interaction = Interaction(
+        date=date(2026, 12, 15),
+        kind="call",
+        company_id="incom-corp",
+        lead_id="does-not-exist",
+        summary="Check-in call.",
+    )
+    with pytest.raises(ValidationError, match="unknown lead_id"):
+        DataStore.model_validate(
+            {
+                "config": base.config,
+                "companies": base.companies,
+                "leads": base.leads,
+                "interactions": [*base.interactions, bad_interaction],
+            }
+        )
+
+    # Interaction whose company_id disagrees with lead.company_id
+    mismatched = Interaction(
+        date=date(2026, 12, 15),
+        kind="call",
+        company_id="kuat-drive-yards",
+        lead_id="incom-fleet-ops-2026",
+        summary="Mismatched company and lead.",
+    )
+    with pytest.raises(ValidationError, match="belongs to 'incom-corp'"):
+        DataStore.model_validate(
+            {
+                "config": base.config,
+                "companies": base.companies,
+                "leads": base.leads,
+                "interactions": [*base.interactions, mismatched],
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://localhost:11434/v1",
+        "http://127.0.0.1:11434/v1",
+        "http://[::1]:11434/v1",
+        "http://10.0.0.42:11434/v1",
+        "http://172.16.5.9:11434/v1",
+        "http://192.168.1.50:11434/v1",
+        "http://[fd12:3456:789a::1]:11434/v1",
+    ],
+)
+def test_validate_llm_host_allows_private_and_loopback(base_url: str) -> None:
+    cfg = LlmConfig(base_url=base_url, model="qwen2.5:14b", allow_remote=False)
+    validate_llm_host(cfg)
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://8.8.8.8/v1",
+        "http://169.254.169.254/latest",
+        "http://0.0.0.0:11434/v1",
+        "http://[::ffff:8.8.8.8]:11434/v1",
+        "ftp://127.0.0.1/v1",
+        "not-a-url",
+    ],
+)
+def test_validate_llm_host_rejects_public_or_unsafe(base_url: str) -> None:
+    cfg = LlmConfig(base_url=base_url, model="qwen2.5:14b", allow_remote=False)
+    with pytest.raises(ValueError):
+        validate_llm_host(cfg)
+
+
+def test_validate_llm_host_resolver_and_remote_opt_in() -> None:
+    lan_cfg = LlmConfig(base_url="http://ollama.lan:11434/v1", model="qwen2.5:14b")
+    validate_llm_host(lan_cfg, resolver=lambda _host: ["192.168.1.99"])
+
+    public_cfg = LlmConfig(base_url="https://api.example.com/v1", model="gpt-4o-mini")
+    with pytest.raises(ValueError, match="non-private IP"):
+        validate_llm_host(public_cfg, resolver=lambda _host: ["93.184.216.34"])
+
+    # Mixed resolution (one private, one public) must still be rejected.
+    with pytest.raises(ValueError, match="non-private IP"):
+        validate_llm_host(public_cfg, resolver=lambda _host: ["192.168.1.10", "93.184.216.34"])
+
+    remote_cfg = LlmConfig(
+        base_url="https://api.example.com/v1",
+        model="gpt-4o-mini",
+        allow_remote=True,
+    )
+    validate_llm_host(remote_cfg)
+
+
+def test_resolve_data_dir_precedence(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
+    assert resolve_data_dir() == DEFAULT_DATA_DIR
+
+    env_path = tmp_path / "env_data"
+    monkeypatch.setenv(DATA_DIR_ENV_VAR, str(env_path))
+    assert resolve_data_dir() == env_path
+
+    cli_path = tmp_path / "cli_data"
+    assert resolve_data_dir(cli_path) == cli_path
+
+
+def test_append_interaction_preserves_comments_and_omits_none(tmp_path: Path) -> None:
+    data_dir = _copy_examples(tmp_path)
+    entry = Interaction(
+        date=date(2026, 12, 16),
+        kind="follow-up",
+        company_id="incom-corp",
+        summary="Sent thank-you note after hangar review.",
+    )
+    append_interaction(data_dir, entry)
+
+    raw_text = (data_dir / "interactions.yaml").read_text(encoding="utf-8")
+    assert "# Fictional weekly activity log" in raw_text
+    assert "lead_id: null" not in raw_text
+    assert "person: null" not in raw_text
+
+    reloaded = load_datastore(data_dir)
+    assert len(reloaded.interactions) == 6
+    last = reloaded.interactions[-1]
+    assert last.date == date(2026, 12, 16)
+    assert last.kind == "follow-up"
+    assert last.lead_id is None
+    assert last.person is None
+
+
+def test_append_interaction_rejects_invalid_company_without_modifying_file(tmp_path: Path) -> None:
+    data_dir = _copy_examples(tmp_path)
+    before = (data_dir / "interactions.yaml").read_text(encoding="utf-8")
+
+    bad_entry = Interaction(
+        date=date(2026, 12, 16),
+        kind="outreach",
+        company_id="nonexistent-corp",
+        summary="Should not be written.",
+    )
+    with pytest.raises(ValidationError, match="unknown company_id"):
+        append_interaction(data_dir, bad_entry)
+
+    assert (data_dir / "interactions.yaml").read_text(encoding="utf-8") == before
+
+
+def test_top_level_typo_in_list_yaml_rejected(tmp_path: Path) -> None:
+    data_dir = _copy_examples(tmp_path)
+    (data_dir / "leads.yaml").write_text("leeds: []\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Unexpected top-level keys"):
+        load_datastore(data_dir)
