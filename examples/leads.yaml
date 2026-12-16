@@ -1,0 +1,53 @@
+# Fictional active and closed pipeline leads
+leads:
+  - id: incom-fleet-ops-2026
+    company_id: incom-corp
+    title: Senior Starship Operations Engineer
+    url: https://incom.example/jobs/t65
+    location: Coruscant
+    work_mode: in-person
+    stage: researching
+    resume: operations
+    source: ats
+    added: "2026-12-10"
+    fit_summary: Strong match on propulsion diagnostics and fleet readiness tooling.
+    next_action: Follow up with Wedge on team roadmap before submitting.
+
+  - id: moncal-droid-systems-2026
+    company_id: mon-calamari-shipyards
+    title: Staff Droid Systems Engineer
+    url: https://moncal.example/jobs/mc80-sys
+    location: Naboo
+    work_mode: hybrid
+    stage: interviewing
+    resume: systems
+    source: referral
+    added: "2026-11-20"
+    fit_summary: Good overlap with embedded diagnostics and cruiser integration.
+    next_action: Prepare architecture walkthrough for panel interview.
+
+  - id: incom-logistics-2026
+    company_id: incom-corp
+    title: Fleet Logistics Engineer
+    url: https://incom.example/jobs/fleet-logistics
+    location: Corellia
+    work_mode: in-person
+    stage: applied
+    resume: general
+    source: direct
+    added: "2026-11-18"
+    fit_summary: Solid supply-chain and depot scheduling scope; waiting on recruiter screen.
+    next_action: ""
+
+  - id: kuat-dockyard-2026
+    company_id: kuat-drive-yards
+    title: Dockyard Compliance Coordinator
+    url: https://kdy.example/jobs/dockyard-compliance
+    location: Coruscant
+    work_mode: in-person
+    stage: passed
+    resume: general
+    source: board
+    added: "2026-11-05"
+    fit_summary: Primarily administrative auditing rather than hands-on systems work.
+    next_action: ""
