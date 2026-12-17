@@ -2,9 +2,9 @@
 
 **Prime objective**: Close the full iterative job-search loop on top of Phase 1 (`fetch -> cache/postings.json -> triage against profile.md -> log -> synthesize profile.md updates`), starting with a quick schema fix so `work_mode` accepts multiple values (e.g. `[hybrid, remote]`) and unblocks live ATS testing.
 
-**Current state**: Task 1 (`work_mode` multi-value sequence support) is committed (`e4ab140`) and live ATS smoke tests passed. `json-repair` is added to `pyproject.toml`. Task 2 scaffolds (`llm.py`, `triage.py`, `synthesize.py`, and CLI commands `triage`, `synthesize`) are ready for review.
+**Current state**: Tasks 1, 2, and 3 are complete on `feat/phase2-llm`. `llm.py`, `triage.py`, `synthesize.py`, CLI commands (`triage`, `synthesize`), and offline test coverage (`test_llm.py`, `test_triage.py`, `test_cli.py`) are implemented and passing.
 
-**Next step**: Review and commit the Task 2 scaffold, then move to Task 3 (delegate) to implement and test `llm.py`, `triage.py`, `synthesize.py`, and CLI integration.
+**Next step**: Begin Task 4 in pair mode to calibrate prompts and timeouts against a real local or opt-in LLM server on sample postings, update `README.md` and `docs/ROADMAP.md`, and run test/doc audits.
 
 ## Decisions
 
@@ -52,8 +52,8 @@ Searched `src/jobhunt/` and `tests/` for existing primitives to reuse across Pha
 ## Execution Tasks
 
 - [x] Task 1: Support multi-value `work_mode` (single value or list such as `[hybrid, remote]`) in `models.py` and tests, then verify live `validate` and `fetch` against real ATS boards (pair)
-- [ ] Task 2: Add `json-repair` to `pyproject.toml` and scaffold `llm.py`, `triage.py`, `synthesize.py`, prompt templates, and CLI subcommands (`triage`, `synthesize`) (pair)
-- [ ] Task 3: Implement and test `llm.py`, `triage.py`, `synthesize.py`, and CLI integration with `httpx.MockTransport`, private-network guardrail tests, idempotent cache skipping, and `json-repair` + raw-text fallback (delegate)
+- [x] Task 2: Add `json-repair` to `pyproject.toml` and scaffold `llm.py`, `triage.py`, `synthesize.py`, prompt templates, and CLI subcommands (`triage`, `synthesize`) (pair)
+- [x] Task 3: Implement and test `llm.py`, `triage.py`, `synthesize.py`, and CLI integration with `httpx.MockTransport`, private-network guardrail tests, idempotent cache skipping, and `json-repair` + raw-text fallback (delegate)
 - [ ] Task 4: Calibrate prompts and timeouts against a real local or opt-in LLM server on sample postings, update `README.md` and `docs/ROADMAP.md`, and run test/doc audits (pair)
 
 ## Verification

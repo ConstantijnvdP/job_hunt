@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, date, datetime
 from io import StringIO
 from pathlib import Path
 
@@ -11,9 +12,17 @@ import pytest
 from rich.console import Console
 from typer.testing import CliRunner
 
-from jobhunt.cli import app, render_fetch_results, run_fetch
-from jobhunt.filters import load_postings_cache
-from jobhunt.models import load_datastore
+from jobhunt.cli import (
+    app,
+    render_fetch_results,
+    render_synthesis_result,
+    render_triage_results,
+    run_fetch,
+)
+from jobhunt.filters import load_postings_cache, save_postings_cache
+from jobhunt.models import JobPosting, load_datastore
+from jobhunt.synthesize import run_synthesize
+from jobhunt.triage import run_triage
 
 runner = CliRunner()
 
@@ -203,3 +212,139 @@ def test_run_fetch_single_company_and_no_cache(examples_copy: Path) -> None:
     assert errors == []
     assert [fp.posting.posting_id for fp in filtered] == ["gh-201"]
     assert not (examples_copy / "cache" / "postings.json").exists()
+
+
+def test_cli_triage_and_synthesize_fail_without_llm_config(examples_dir: Path) -> None:
+    triage_res = runner.invoke(app, ["--data-dir", str(examples_dir), "triage"])
+    assert triage_res.exit_code == 1
+    assert "No llm section configured" in triage_res.output
+
+    synth_res = runner.invoke(app, ["--data-dir", str(examples_dir), "synthesize"])
+    assert synth_res.exit_code == 1
+    assert "No llm section configured" in synth_res.output
+
+
+def test_cli_triage_and_synthesize_fail_on_missing_api_key_env(
+    examples_copy: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("MISSING_JOBHUNT_KEY", raising=False)
+    cfg_path = examples_copy / "config.yaml"
+    cfg_path.write_text(
+        cfg_path.read_text(encoding="utf-8")
+        + "\nllm:\n  base_url: http://127.0.0.1:11434/v1\n"
+        + "  model: qwen2.5:14b\n  api_key_env: MISSING_JOBHUNT_KEY\n",
+        encoding="utf-8",
+    )
+
+    triage_res = runner.invoke(app, ["--data-dir", str(examples_copy), "triage"])
+    assert triage_res.exit_code == 1
+    assert "MISSING_JOBHUNT_KEY" in triage_res.output
+
+    synth_res = runner.invoke(app, ["--data-dir", str(examples_copy), "synthesize"])
+    assert synth_res.exit_code == 1
+    assert "MISSING_JOBHUNT_KEY" in synth_res.output
+
+
+def test_cli_synthesize_empty_window_exits_zero_without_llm_call(examples_copy: Path) -> None:
+    cfg_path = examples_copy / "config.yaml"
+    cfg_path.write_text(
+        cfg_path.read_text(encoding="utf-8")
+        + "\nllm:\n  base_url: http://127.0.0.1:11434/v1\n  model: qwen2.5:14b\n",
+        encoding="utf-8",
+    )
+    (examples_copy / "interactions.yaml").write_text("interactions: []\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["--data-dir", str(examples_copy), "synthesize", "--weeks", "2"])
+    assert result.exit_code == 0
+    assert "No interactions found in the last 2 week(s)" in result.stdout
+
+
+def test_render_triage_and_synthesis_results_offline(
+    examples_copy: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cfg_path = examples_copy / "config.yaml"
+    cfg_path.write_text(
+        cfg_path.read_text(encoding="utf-8")
+        + "\nllm:\n  base_url: http://127.0.0.1:11434/v1\n  model: qwen2.5:14b\n",
+        encoding="utf-8",
+    )
+    save_postings_cache(
+        examples_copy / "cache" / "postings.json",
+        [
+            JobPosting(
+                company_id="incom-corp",
+                posting_id="gh-101",
+                title="Flight Operations Engineer",
+                location="Coruscant",
+                url="https://incom.example/jobs/gh-101",
+                fetched_at=datetime(2026, 12, 16, 12, 0, tzinfo=UTC),
+                description="Run hangar telemetry.",
+            ),
+            JobPosting(
+                company_id="incom-corp",
+                posting_id="gh-102",
+                title="Broken Role",
+                location="Coruscant",
+                url="https://incom.example/jobs/gh-102",
+                fetched_at=datetime(2026, 12, 16, 12, 0, tzinfo=UTC),
+                description="Triggers error.",
+            ),
+        ],
+    )
+
+    def triage_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        if "gh-102" in body["messages"][1]["content"]:
+            return httpx.Response(500, text="Server down")
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "Unstructured fallback assessment.",
+                        }
+                    }
+                ]
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(triage_handler)) as client:
+        batch = run_triage(examples_copy, client=client)
+
+    out_buf = StringIO()
+    err_buf = StringIO()
+    render_triage_results(
+        batch,
+        out_console=Console(file=out_buf, width=120),
+        err_out_console=Console(file=err_buf, width=120),
+    )
+    assert "Triaged 1 posting(s)" in out_buf.getvalue()
+    assert "1 raw fallback" in out_buf.getvalue()
+    assert "(raw fallback)" in out_buf.getvalue()
+    assert "Warning:" in err_buf.getvalue()
+    assert "gh-102" in err_buf.getvalue()
+
+    def synth_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "## Green flags\n\n- Blameless hangar postmortems.",
+                        }
+                    }
+                ]
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(synth_handler)) as client:
+        synth = run_synthesize(examples_copy, weeks=2, as_of=date(2026, 12, 16), client=client)
+
+    render_synthesis_result(synth)
+    assert "Blameless hangar postmortems." in capsys.readouterr().out

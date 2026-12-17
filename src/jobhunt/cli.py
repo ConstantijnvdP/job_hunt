@@ -26,8 +26,8 @@ from jobhunt.models import (
     resolve_data_dir,
 )
 from jobhunt.reporting import StatusReport, build_status_report
-from jobhunt.synthesize import run_synthesize
-from jobhunt.triage import run_triage
+from jobhunt.synthesize import SynthesisResult, run_synthesize
+from jobhunt.triage import TriageBatchResult, run_triage
 
 OutputFormat = Literal["table", "json"]
 
@@ -215,6 +215,48 @@ def render_status_report(
         target_console.print("Untouched high-priority companies: none.")
 
 
+def render_triage_results(
+    batch: TriageBatchResult,
+    *,
+    out_console: Console | None = None,
+    err_out_console: Console | None = None,
+) -> None:
+    """Render triage warnings, summary counts, and written brief paths."""
+    target_out = out_console if out_console is not None else console
+    target_err = err_out_console if err_out_console is not None else err_console
+
+    for err in batch.errors:
+        target_err.print(
+            f"[yellow]Warning:[/yellow] failed to triage {err.company_id}/{err.posting_id} "
+            f"({err.title}): {err.message}"
+        )
+
+    fallbacks = sum(1 for item in batch.outcomes if item.used_fallback)
+    target_out.print(
+        f"Triaged {len(batch.outcomes)} posting(s) "
+        f"(skipped {batch.skipped_count} cached, {fallbacks} raw fallback, "
+        f"{len(batch.errors)} error(s))."
+    )
+    for item in batch.outcomes:
+        suffix = " [yellow](raw fallback)[/yellow]" if item.used_fallback else ""
+        target_out.print(f"  - {item.brief_path}{suffix}", soft_wrap=True)
+
+
+def render_synthesis_result(
+    result: SynthesisResult,
+    *,
+    out_console: Console | None = None,
+) -> None:
+    """Render candidate `profile.md` update suggestions or an empty-window notice."""
+    target_out = out_console if out_console is not None else console
+    if result.interaction_count == 0:
+        target_out.print(
+            f"No interactions found in the last {result.weeks} week(s); nothing to synthesize."
+        )
+        return
+    typer.echo(result.markdown)
+
+
 @app.callback()
 def main(
     ctx: typer.Context,
@@ -391,21 +433,7 @@ def triage(
         err_console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(code=1) from exc
 
-    for err in batch.errors:
-        err_console.print(
-            f"[yellow]Warning:[/yellow] failed to triage {err.company_id}/{err.posting_id} "
-            f"({err.title}): {err.message}"
-        )
-
-    fallbacks = sum(1 for item in batch.outcomes if item.used_fallback)
-    console.print(
-        f"Triaged {len(batch.outcomes)} posting(s) "
-        f"(skipped {batch.skipped_count} cached, {fallbacks} raw fallback, "
-        f"{len(batch.errors)} error(s))."
-    )
-    for item in batch.outcomes:
-        suffix = " [yellow](raw fallback)[/yellow]" if item.used_fallback else ""
-        console.print(f"  - {item.brief_path}{suffix}")
+    render_triage_results(batch)
 
 
 @app.command()
@@ -432,10 +460,4 @@ def synthesize(
         err_console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(code=1) from exc
 
-    if result.interaction_count == 0:
-        console.print(
-            f"No interactions found in the last {result.weeks} week(s); nothing to synthesize."
-        )
-        return
-
-    typer.echo(result.markdown)
+    render_synthesis_result(result)
