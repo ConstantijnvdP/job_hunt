@@ -397,14 +397,13 @@ def triage(
             f"({err.title}): {err.message}"
         )
 
-    triaged = [item for item in batch.outcomes if not item.skipped]
-    fallbacks = sum(1 for item in triaged if item.used_fallback)
+    fallbacks = sum(1 for item in batch.outcomes if item.used_fallback)
     console.print(
-        f"Triaged {len(triaged)} posting(s) "
+        f"Triaged {len(batch.outcomes)} posting(s) "
         f"(skipped {batch.skipped_count} cached, {fallbacks} raw fallback, "
         f"{len(batch.errors)} error(s))."
     )
-    for item in triaged:
+    for item in batch.outcomes:
         suffix = " [yellow](raw fallback)[/yellow]" if item.used_fallback else ""
         console.print(f"  - {item.brief_path}{suffix}")
 
