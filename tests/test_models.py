@@ -31,6 +31,10 @@ def test_load_examples_datastore(examples_dir: Path) -> None:
     assert len(store.leads) == 4
     assert len(store.interactions) == 5
 
+    companies_by_id = {c.id: c for c in store.companies}
+    assert companies_by_id["incom-corp"].work_mode == ["in-person"]
+    assert companies_by_id["bespin-energy"].work_mode == ["hybrid", "remote"]
+
 
 def test_unknown_yaml_key_rejected() -> None:
     with pytest.raises(ValidationError, match="extra_forbidden"):
@@ -63,6 +67,57 @@ def test_invalid_enum_and_date_rejected() -> None:
                 "added": "not-a-date",
             }
         )
+
+
+def test_work_mode_single_and_multi_value_validation() -> None:
+    base_company = {
+        "id": "sienar",
+        "name": "Sienar Fleet Systems",
+        "sector": "aerospace",
+        "size": "200-1000",
+        "priority": "high",
+        "careers_url": "https://sienar.example/careers",
+    }
+    base_lead = {
+        "id": "sienar-1",
+        "company_id": "sienar",
+        "title": "Systems Engineer",
+        "url": "https://sienar.example/jobs/1",
+        "location": "Coruscant",
+        "stage": "applied",
+        "source": "ats",
+        "added": "2026-12-10",
+    }
+
+    # Default normalizes to a one-element sequence.
+    assert Company.model_validate(base_company).work_mode == ["unknown"]
+    assert Lead.model_validate(base_lead).work_mode == ["unknown"]
+
+    # Single string normalizes to a one-element sequence.
+    assert Company.model_validate({**base_company, "work_mode": "hybrid"}).work_mode == ["hybrid"]
+    assert Lead.model_validate({**base_lead, "work_mode": "remote"}).work_mode == ["remote"]
+
+    # Multi-value sequences preserve order.
+    assert Company.model_validate(
+        {**base_company, "work_mode": ["hybrid", "remote"]}
+    ).work_mode == ["hybrid", "remote"]
+    assert Lead.model_validate(
+        {**base_lead, "work_mode": ("in-person", "hybrid")}
+    ).work_mode == ["in-person", "hybrid"]
+
+    # Empty lists, duplicates, mixed unknown, and invalid values are rejected.
+    for payload in (base_company, base_lead):
+        model_cls = Company if payload is base_company else Lead
+        with pytest.raises(ValidationError, match="at least one value"):
+            model_cls.model_validate({**payload, "work_mode": []})
+        with pytest.raises(ValidationError, match="Duplicate entries"):
+            model_cls.model_validate({**payload, "work_mode": ["hybrid", "hybrid"]})
+        with pytest.raises(ValidationError, match="cannot combine 'unknown'"):
+            model_cls.model_validate({**payload, "work_mode": ["hybrid", "unknown"]})
+        with pytest.raises(ValidationError, match="work_mode"):
+            model_cls.model_validate({**payload, "work_mode": "onsite"})
+        with pytest.raises(ValidationError, match="work_mode"):
+            model_cls.model_validate({**payload, "work_mode": ["hybrid", "onsite"]})
 
 
 def test_cross_file_validation_errors(examples_dir: Path) -> None:

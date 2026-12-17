@@ -10,7 +10,7 @@
 
 ### Constantijn's calls
 - Close the full iterative loop using the existing Greenhouse, Lever, and Ashby fetchers first (Option A) before adding new discovery sources such as Workday or `python-jobspy`.
-- Allow `work_mode` to specify multiple options (such as `[hybrid, remote]`), not just a single value.
+- Allow `work_mode` to specify multiple options (such as `[hybrid, remote]`), not just a single value. Normalize `work_mode` on both `Company` and `Lead` to a sequence (a 1-element list for single values), and reject empty lists, duplicates, and combinations mixing `unknown` with concrete modes.
 - Add `json-repair` to salvage slightly malformed JSON from smaller local models before falling back to raw text in `triage.py`.
 - Keep this repository public and strictly free of personal data (`user_data/` stays gitignored and unread unless Constantijn explicitly grants a session exception).
 - Ask before running each shell command when running in an un-sandboxed session.

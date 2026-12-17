@@ -35,7 +35,7 @@ companies:
     sector: utilities
     size: "<50"
     locations: [Cloud City]
-    work_mode: hybrid
+    work_mode: [hybrid, remote]
     priority: high
     careers_url: https://bespin-guild.example/careers
     ats:

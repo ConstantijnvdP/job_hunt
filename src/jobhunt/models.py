@@ -10,10 +10,19 @@ from collections import Counter
 from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, ValidationInfo, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    PositiveInt,
+    ValidationInfo,
+    model_validator,
+)
 from ruamel.yaml import YAML
 
 CompanySize = Literal["<50", "50-200", "200-1000", "1000+"]
@@ -47,6 +56,36 @@ DEFAULT_DATA_DIR = Path("user_data")
 DATA_DIR_ENV_VAR = "JOBHUNT_DATA_DIR"
 
 HostResolver = Callable[[str], list[str]]
+
+
+def _coerce_work_modes(value: Any) -> Any:
+    """Wrap a single work-mode string in a one-element list before item validation."""
+    if isinstance(value, str):
+        return [value]
+    return value
+
+
+def _validate_work_modes(modes: list[WorkMode]) -> list[WorkMode]:
+    """Ensure work_mode is non-empty, has no duplicates, and does not mix 'unknown'."""
+    if not modes:
+        raise ValueError("work_mode must contain at least one value")
+    if len(set(modes)) != len(modes):
+        raise ValueError(f"Duplicate entries in work_mode: {modes}")
+    if "unknown" in modes and len(modes) > 1:
+        raise ValueError("work_mode cannot combine 'unknown' with other modes")
+    return modes
+
+
+def _default_work_modes() -> list[WorkMode]:
+    """Return the default one-element work_mode list."""
+    return ["unknown"]
+
+
+WorkModes = Annotated[
+    list[WorkMode],
+    BeforeValidator(_coerce_work_modes),
+    AfterValidator(_validate_work_modes),
+]
 
 
 class _StrictModel(BaseModel):
@@ -106,7 +145,7 @@ class Company(_StrictModel):
     sector: str
     size: CompanySize
     locations: list[str] = Field(default_factory=list)
-    work_mode: WorkMode = "unknown"
+    work_mode: WorkModes = Field(default_factory=_default_work_modes)
     priority: Priority
     careers_url: str
     ats: AtsConfig | None = None
@@ -123,7 +162,7 @@ class Lead(_StrictModel):
     title: str
     url: str
     location: str
-    work_mode: WorkMode = "unknown"
+    work_mode: WorkModes = Field(default_factory=_default_work_modes)
     stage: LeadStage
     resume: str = "general"
     source: LeadSource
