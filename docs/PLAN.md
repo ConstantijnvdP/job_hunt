@@ -2,9 +2,9 @@
 
 **Prime objective**: Close the full iterative job-search loop on top of Phase 1 (`fetch -> cache/postings.json -> triage against profile.md -> log -> synthesize profile.md updates`), starting with a quick schema fix so `work_mode` accepts multiple values (e.g. `[hybrid, remote]`) and unblocks live ATS testing.
 
-**Current state**: Phase 1 (`docs/plan-setup`) has been merged to `main`. A new Phase 2 branch is checked out with no Phase 2 code yet. Running `jobhunt validate` against `user_data/` surfaced a single schema gap (`companies.2.work_mode` needs multi-value support).
+**Current state**: Task 1 (`work_mode` multi-value sequence support) is committed (`e4ab140`) and live ATS smoke tests passed. `json-repair` is added to `pyproject.toml`. Task 2 scaffolds (`llm.py`, `triage.py`, `synthesize.py`, and CLI commands `triage`, `synthesize`) are ready for review.
 
-**Next step**: Begin Task 1 in pair mode to support multi-value `work_mode` (single value or list such as `[hybrid, remote]`) and run the live ATS `fetch` smoke test.
+**Next step**: Review and commit the Task 2 scaffold, then move to Task 3 (delegate) to implement and test `llm.py`, `triage.py`, `synthesize.py`, and CLI integration.
 
 ## Decisions
 
@@ -12,6 +12,10 @@
 - Close the full iterative loop using the existing Greenhouse, Lever, and Ashby fetchers first (Option A) before adding new discovery sources such as Workday or `python-jobspy`.
 - Allow `work_mode` to specify multiple options (such as `[hybrid, remote]`), not just a single value. Normalize `work_mode` on both `Company` and `Lead` to a sequence (a 1-element list for single values), and reject empty lists, duplicates, and combinations mixing `unknown` with concrete modes.
 - Add `json-repair` to salvage slightly malformed JSON from smaller local models before falling back to raw text in `triage.py`.
+- Keep triage and synthesis prompts next to the code that uses them (`triage.py` and `synthesize.py`) rather than in a separate `prompts.py`.
+- On per-posting LLM failures during `triage`, record a `TriageError`, print a warning, and continue through remaining postings.
+- Rely on prompt instructions plus `json-repair` for structured triage output (no `response_format` parameter yet).
+- Have `jobhunt triage --limit N` cap the number of newly triaged postings per run.
 - Keep this repository public and strictly free of personal data (`user_data/` stays gitignored and unread unless Constantijn explicitly grants a session exception).
 - Ask before running each shell command when running in an un-sandboxed session.
 
@@ -47,7 +51,7 @@ Searched `src/jobhunt/` and `tests/` for existing primitives to reuse across Pha
 
 ## Execution Tasks
 
-- [ ] Task 1: Support multi-value `work_mode` (single value or list such as `[hybrid, remote]`) in `models.py` and tests, then verify live `validate` and `fetch` against real ATS boards (pair)
+- [x] Task 1: Support multi-value `work_mode` (single value or list such as `[hybrid, remote]`) in `models.py` and tests, then verify live `validate` and `fetch` against real ATS boards (pair)
 - [ ] Task 2: Add `json-repair` to `pyproject.toml` and scaffold `llm.py`, `triage.py`, `synthesize.py`, prompt templates, and CLI subcommands (`triage`, `synthesize`) (pair)
 - [ ] Task 3: Implement and test `llm.py`, `triage.py`, `synthesize.py`, and CLI integration with `httpx.MockTransport`, private-network guardrail tests, idempotent cache skipping, and `json-repair` + raw-text fallback (delegate)
 - [ ] Task 4: Calibrate prompts and timeouts against a real local or opt-in LLM server on sample postings, update `README.md` and `docs/ROADMAP.md`, and run test/doc audits (pair)

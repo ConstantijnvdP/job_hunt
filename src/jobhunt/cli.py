@@ -16,6 +16,7 @@ from ruamel.yaml import YAMLError
 
 from jobhunt.ats import FetchError, fetch_all_boards
 from jobhunt.filters import FilteredPosting, filter_postings, save_postings_cache
+from jobhunt.llm import LlmError
 from jobhunt.models import (
     DataStore,
     Interaction,
@@ -25,6 +26,8 @@ from jobhunt.models import (
     resolve_data_dir,
 )
 from jobhunt.reporting import StatusReport, build_status_report
+from jobhunt.synthesize import run_synthesize
+from jobhunt.triage import run_triage
 
 OutputFormat = Literal["table", "json"]
 
@@ -362,3 +365,78 @@ def log(
         f"[green]Logged[/green] {interaction.kind} on {interaction.date.isoformat()} "
         f"to {data_dir / 'interactions.yaml'}."
     )
+
+
+@app.command()
+def triage(
+    ctx: typer.Context,
+    limit: Annotated[
+        int | None,
+        typer.Option("--limit", min=1, help="Maximum number of new postings to triage this run."),
+    ] = None,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Re-triage postings even if a cached brief already exists."),
+    ] = False,
+) -> None:
+    """Triage cached postings against profile.md and write Markdown briefs to cache/triage/."""
+    data_dir = _get_data_dir(ctx)
+    try:
+        batch = run_triage(data_dir, limit=limit, force=force)
+    except ValidationError as exc:
+        err_console.print(f"[red]Validation failed for {data_dir}:[/red]")
+        err_console.print(_format_validation_error(exc))
+        raise typer.Exit(code=1) from exc
+    except (FileNotFoundError, ValueError, YAMLError, LlmError) as exc:
+        err_console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    for err in batch.errors:
+        err_console.print(
+            f"[yellow]Warning:[/yellow] failed to triage {err.company_id}/{err.posting_id} "
+            f"({err.title}): {err.message}"
+        )
+
+    triaged = [item for item in batch.outcomes if not item.skipped]
+    fallbacks = sum(1 for item in triaged if item.used_fallback)
+    console.print(
+        f"Triaged {len(triaged)} posting(s) "
+        f"(skipped {batch.skipped_count} cached, {fallbacks} raw fallback, "
+        f"{len(batch.errors)} error(s))."
+    )
+    for item in triaged:
+        suffix = " [yellow](raw fallback)[/yellow]" if item.used_fallback else ""
+        console.print(f"  - {item.brief_path}{suffix}")
+
+
+@app.command()
+def synthesize(
+    ctx: typer.Context,
+    weeks: Annotated[
+        int,
+        typer.Option(
+            "--weeks",
+            min=1,
+            help="Number of recent ISO weeks of interactions to include.",
+        ),
+    ] = 4,
+) -> None:
+    """Draft candidate profile.md updates from recent interactions without editing profile.md."""
+    data_dir = _get_data_dir(ctx)
+    try:
+        result = run_synthesize(data_dir, weeks=weeks)
+    except ValidationError as exc:
+        err_console.print(f"[red]Validation failed for {data_dir}:[/red]")
+        err_console.print(_format_validation_error(exc))
+        raise typer.Exit(code=1) from exc
+    except (FileNotFoundError, ValueError, YAMLError, LlmError) as exc:
+        err_console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if result.interaction_count == 0:
+        console.print(
+            f"No interactions found in the last {result.weeks} week(s); nothing to synthesize."
+        )
+        return
+
+    typer.echo(result.markdown)
