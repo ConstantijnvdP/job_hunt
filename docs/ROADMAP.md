@@ -4,33 +4,34 @@ Phase 1 is complete (see [README.md](../README.md) for current commands and priv
 
 ## Phase 2: Company discovery and source hit-rate tracking
 
-Phase 2 adds deterministic discovery of candidate companies from unstructured public feeds, writes matched signals to a hand-editable YAML review queue, and tracks per-source hit rates (`fetched -> matched -> reviewed -> hit`) so low-signal sources can be tuned or dropped based on evidence.
+Phase 2 adds deterministic discovery of candidate companies from unstructured public feeds, writes matched signals to a hand-editable YAML review queue, and tracks per-source, per-query, and per-keyword hit rates (`fetched -> matched -> queued -> reviewed -> hit`) so low-signal sources and keywords can be tuned or dropped based on evidence. Location filtering and raw pre-filter signal caching are intentionally left out of Phase 2 so we can validate the core workflow first.
 
 ### Planned components
 
 - **Config and data models ([models.py](../src/jobhunt/models.py))**:
-  - Optional `discovery` block in `config.yaml` (existing Phase 1 configs stay valid unchanged):
+  - Optional `discovery` block in `config.yaml` (existing Phase 1 configs stay valid unchanged; when present, `jobhunt validate` and all commands fail loudly if misconfigured):
+    - `keywords`: required non-empty `include` list and optional `exclude` list (separate from ATS job-title rules).
     - `hn`: enabled flag and number of recent monthly "Who is hiring?" threads to poll (default `1`).
-    - `bluesky`: enabled flag, list of search queries, and optional `handle_env` / `app_password_env` for authenticated pagination (first-page public search works without auth; credentials are read only from environment variables).
-    - Optional discovery `keywords` (`include` / `exclude`) so discovery filters can differ from ATS job-title rules.
-  - Strict Pydantic models for normalized signals (`DiscoverySignal`), review entries (`DiscoveryReview` with `outcome: pending | hit | miss | duplicate`, optional `company`, and `note`), and per-run funnel counts (`DiscoveryRun`).
+    - `bluesky`: enabled flag, non-empty `queries` list when enabled, `max_pages` (default `1`), and optional `handle_env` / `app_password_env` (required when `max_pages > 1`; credentials are read only from environment variables).
+  - Strict Pydantic models for normalized signals (`DiscoverySignal`), review entries (`DiscoveryReview` with `matched_keywords`, `outcome: pending | hit | miss | duplicate`, optional `company`, and `note`), and per-run funnel counts (`DiscoveryRun`).
 - **Source adapters (`discovery.py`)**:
   - **Hacker News (`hn_hiring`)**: Queries the public Algolia HN Search API for recent `author_whoishiring` monthly threads and top-level comments (`parent_id == thread_id`), converts HTML via `html_to_markdown` from [ats.py](../src/jobhunt/ats.py), and extracts outbound links.
   - **Bluesky (`bluesky`)**: Queries `public.api.bsky.app/xrpc/app.bsky.feed.searchPosts` for configured queries, extracts outbound URLs from post facets and external embeds, and supports optional App Password session auth for pagination.
   - Both adapters accept an injectable `httpx.Client` for offline `httpx.MockTransport` tests.
 - **YAML storage and hit-rate tracking**:
-  - Standardize all discovery files on YAML for early-stage iterability (revisiting JSONL only if volume later requires more speed):
-    - `<data-dir>/discovery.yaml`: hand-editable review queue. `discover run` appends newly matched, unseen signals with readable block-scalar text (`text: |`) and `outcome: pending` via `ruamel.yaml` round-trip writes so existing edits and comments are preserved. Validated by `jobhunt validate` when present.
-    - `<data-dir>/cache/discovery/signals.yaml`: raw fetched signal cache for offline re-filtering and deduplication.
-    - `<data-dir>/cache/discovery/runs.yaml`: per-run funnel log (`run_at`, `source`, `query`, `fetched`, `new`, `matched`).
-  - Hit-rate reporting aggregates `runs.yaml` and `discovery.yaml` by source and query (`fetched`, `matched`, `pending`, `reviewed`, `hits`, `hit_rate`).
+  - Standardize all discovery files on YAML for early-stage iterability (revisiting JSONL only if volume later requires more speed, and deferring raw pre-filter signal caching to a separate PR):
+    - `<data-dir>/discovery.yaml`: hand-editable review queue (`reviews:`). `discover run` skips `(source, signal_id)` already present and appends newly matched signals with `matched_keywords`, readable block-scalar text (`text: |`), and `outcome: pending` via `ruamel.yaml` round-trip writes so existing edits and comments are preserved. Validated by `jobhunt validate` when present.
+    - `<data-dir>/cache/discovery/runs.yaml`: per-run funnel log (`runs:` with `run_at`, `source`, `query`, `fetched`, `matched`, `queued`).
+  - Hit-rate reporting aggregates `runs.yaml` and `discovery.yaml` by **source**, **source + query**, and **keyword**, printing raw counts alongside both rates:
+    - `net_new_rate = hits / (hits + misses + duplicates)`
+    - `precision = hits / (hits + misses)`
 - **CLI additions ([cli.py](../src/jobhunt/cli.py))**:
-  - `jobhunt discover run [--source hn|bluesky] [--limit N]`: poll configured sources, deduplicate against cached and reviewed signal IDs, filter deterministically, update YAML cache, run log, and review queue, and print a concise summary.
-  - `jobhunt discover stats`: print per-source and per-query funnel counts and review hit rates.
+  - `jobhunt discover run [--source hn|bluesky] [--limit N]`: poll configured sources, filter by `discovery.keywords`, deduplicate against `discovery.yaml`, update the run log and review queue, and print a concise summary.
+  - `jobhunt discover stats`: print per-source, per-query, and per-keyword funnel counts and dual hit rates.
 
 ### Planned Phase 2 sequence
 
-1. Scaffold discovery config/models, `discovery.py` source adapters, YAML cache/review/run I/O, hit-rate aggregation, and `discover run` / `discover stats` CLI subcommands (pair).
+1. Scaffold discovery config/models, `discovery.py` source adapters, YAML review/run I/O, dual hit-rate and keyword stats aggregation, and `discover run` / `discover stats` CLI subcommands (pair).
 2. Write offline unit and contract tests with `httpx.MockTransport` and fictional Star Wars fixtures, then implement and verify with `uv run pytest` and `uv run ruff check src tests` (delegate).
 3. Smoke-test against live HN and Bluesky endpoints and review output quality and YAML editing ergonomics (pair).
 
