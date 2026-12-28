@@ -72,7 +72,7 @@ class KeywordRules(_StrictModel):
 
 
 class LlmConfig(_StrictModel):
-    """Optional OpenAI-compatible LLM endpoint configuration (Phase 2)."""
+    """Optional OpenAI-compatible LLM endpoint configuration (planned)."""
 
     base_url: str
     model: str
@@ -159,7 +159,7 @@ class JobPosting(_StrictModel):
 
 
 class TriageResult(_StrictModel):
-    """Structured LLM triage output for a cached job posting (Phase 2)."""
+    """Structured LLM triage output for a cached job posting (planned)."""
 
     company_id: str
     posting_id: str

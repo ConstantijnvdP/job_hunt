@@ -46,7 +46,7 @@ Available commands (run `uv run jobhunt --help` or `uv run jobhunt <command> --h
 
 ## Optional LLM configuration
 
-No LLM is required for any command above. When you want to prepare `config.yaml` for local or remote OpenAI-compatible triage (planned for Phase 2), add an `llm` block (see `examples/config.yaml` for the commented template):
+No LLM is required for any command above. When you want to prepare `config.yaml` for local or remote OpenAI-compatible triage (planned), add an `llm` block (see `examples/config.yaml` for the commented template):
 
 - By default, `allow_remote` is `false`: `base_url` must resolve to loopback (`localhost`, `127.0.0.1`, `::1`) or a private RFC 1918 / ULA LAN address. Public, link-local, and unspecified addresses fail validation.
 - To opt in to a hosted OpenAI-compatible API, set `allow_remote: true` and provide the credential via an environment variable named in `api_key_env` rather than putting keys in YAML.

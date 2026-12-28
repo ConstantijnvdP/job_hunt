@@ -20,14 +20,18 @@ Phase 2 adds deterministic discovery of candidate companies from unstructured pu
   - Both adapters accept an injectable `httpx.Client` for offline `httpx.MockTransport` tests.
 - **YAML storage and hit-rate tracking**:
   - Standardize all discovery files on YAML for early-stage iterability (revisiting JSONL only if volume later requires more speed, and deferring raw pre-filter signal caching to a separate PR):
-    - `<data-dir>/discovery.yaml`: hand-editable review queue (`reviews:`). `discover run` skips `(source, signal_id)` already present and appends newly matched signals with `matched_keywords`, readable block-scalar text (`text: |`), and `outcome: pending` via `ruamel.yaml` round-trip writes so existing edits and comments are preserved. Validated by `jobhunt validate` when present.
+    - `<data-dir>/discovery.yaml`: hand-editable review queue (`reviews:`). Users edit outcomes directly rather than through a review subcommand. `discover run` skips `(source, signal_id)` already present and appends newly matched signals with `matched_keywords`, readable block-scalar text (`text: |`), and `outcome: pending` via `ruamel.yaml` round-trip writes so existing edits and comments are preserved. Validated by `jobhunt validate` when present.
     - `<data-dir>/cache/discovery/runs.yaml`: per-run funnel log (`runs:` with `run_at`, `source`, `query`, `fetched`, `matched`, `queued`).
   - Hit-rate reporting aggregates `runs.yaml` and `discovery.yaml` by **source**, **source + query**, and **keyword**, printing raw counts alongside both rates:
     - `net_new_rate = hits / (hits + misses + duplicates)`
     - `precision = hits / (hits + misses)`
 - **CLI additions ([cli.py](../src/jobhunt/cli.py))**:
-  - `jobhunt discover run [--source hn|bluesky] [--limit N]`: poll configured sources, filter by `discovery.keywords`, deduplicate against `discovery.yaml`, update the run log and review queue, and print a concise summary.
+  - `jobhunt discover run [--source hn|bluesky] [--limit N]`: fail loudly if `discovery:` is absent or has no enabled sources; otherwise poll configured sources, filter by `discovery.keywords`, deduplicate against `discovery.yaml`, cap total newly queued entries at `--limit N` when set (`queued <= matched`), update the run log and review queue, and print a concise summary.
   - `jobhunt discover stats`: print per-source, per-query, and per-keyword funnel counts and dual hit rates.
+- **Reuse from Phase 1**:
+  - Reuse `_StrictModel`, `KeywordRules`, and YAML loading helpers from [models.py](../src/jobhunt/models.py), extracting a shared atomic YAML writer from `append_interaction`.
+  - Reuse `html_to_markdown` from [ats.py](../src/jobhunt/ats.py) and promote its HTTP client / ISO-datetime helpers for shared use.
+  - Reuse keyword matching primitives in [filters.py](../src/jobhunt/filters.py) by adding a helper returning matched include keywords.
 
 ### Planned Phase 2 sequence
 
